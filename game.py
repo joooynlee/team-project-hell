@@ -128,14 +128,6 @@ def apply_actions(state, speaker, actions):
                 task["started_turn"] = state["turn"]
 
         # 업무 완료
-
-        # 업무 시작
-        if action_type == "start_task":
-            if task is not None and task["status"] == "pending":
-                task["status"] = "in_progress"
-                task["started_turn"] = state["turn"]
-
-        # 업무 완료
         elif action_type == "complete_task":
             if (
                 task is not None
@@ -191,3 +183,37 @@ def reassign_task(state, task_key, new_owner):
     task["status"] = "pending"
     task['started_turn'] = None
     return True
+
+# 점수 계산
+def quality(state):
+    """완료된 업무들의 품질 평균 (업무 비중으로 가중)."""
+    done = [t for t in state["tasks"].values() if t["status"] == "done"]
+    if not done:
+        return 0
+    total = sum(t["weight"] for t in done)
+    return round(sum(t.get("quality", 0) * t["weight"] for t in done) / total)
+
+
+def contributions(state):
+    """사람별로 완료한 업무 비중의 합."""
+    result = {"leader": 0, **{key: 0 for key in state["agents"]}}
+    for t in state["tasks"].values():
+        if t["status"] == "done":
+            result[t.get("completed_by", t["owner"])] += t["weight"]
+    return result
+
+
+def balance(state):
+    """기여도 균등성: 모두 똑같이 했으면 100, 한 명이 다 했으면 0."""
+    shares = list(contributions(state).values())
+    total = sum(shares)
+    if total == 0:
+        return 0
+    even = total / len(shares)
+    gap = sum(abs(s - even) for s in shares)
+    return round(100 * (1 - gap / (2 * (total - even))))
+
+
+def grade(state):
+    """README 공식: (품질 70% + 기여도 균등성 30%) × 진행률/100."""
+    return round((quality(state) * 0.7 + balance(state) * 0.3) * progress(state) / 100)
