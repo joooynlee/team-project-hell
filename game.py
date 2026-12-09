@@ -4,50 +4,59 @@ from copy import deepcopy
 from math import ceil
 from random import choice
 from config import (
-    AGENTS, TOPICS, TASKS,
-    TOTAL_HOURS, HOURS_PER_TURN, INITIAL_ATMOSPHERE
+    AGENTS,
+    TOPICS,
+    TASKS,
+    TOTAL_HOURS,
+    HOURS_PER_TURN,
+    INITIAL_ATMOSPHERE,
+    MAX_GHOST_TURNS,
 )
 
+LEADER_QUALITY = 80  # 팀장 업무 품질 (임시 고정값)
+
+
+def task_quality(agent):
+    return round(agent['ability'] * 0.6 + agent['cooperation'] * 0.4)
 
 # 게임 초기 상태
 def new_game():
     return {
-        'topic': choice(TOPICS),
-        'elapsed_hours': 0,
-        'turn': 0,
-        'agents': deepcopy(AGENTS),
-        'atmosphere': INITIAL_ATMOSPHERE,
-        'tasks': {
-            key: {**task, 'status': 'pending'}
+        "topic": choice(TOPICS),
+        "elapsed_hours": 0,
+        "turn": 0,
+        "agents": {
+            key: {**agent, "ghost_streak": 0} for key, agent in deepcopy(AGENTS).items()
+        },
+        "atmosphere": INITIAL_ATMOSPHERE,
+        "tasks": {
+            key: {**task, "status": "pending", "started_turn": None}
             for key, task in TASKS.items()
         },
-        'messages': [],
+        "messages": [],
     }
 
 
 # 게임 상태 계산
 def remaining_hours(state):
-    return max(0, TOTAL_HOURS - state['elapsed_hours'])
+    return max(0, TOTAL_HOURS - state["elapsed_hours"])
 
 
 def d_day(state):
     remaining = remaining_hours(state)
-    return f'D-{ceil(remaining / 24)}' if remaining else '마감'
+    return f"D-{ceil(remaining / 24)}" if remaining else "마감"
 
 
 def progress(state):
     return sum(
-        task['weight']
-        for task in state['tasks'].values()
-        if task['status'] == 'done'
+        task["weight"] for task in state["tasks"].values() if task["status"] == "done"
     )
 
 
 def cooperation(state):
     return round(
-        sum(agent['cooperation']
-            for agent in state['agents'].values())
-        / len(state['agents'])
+        sum(agent["cooperation"] for agent in state["agents"].values())
+        / len(state["agents"])
     )
 
 
@@ -58,68 +67,127 @@ def is_finished(state):
 # 턴 진행
 def advance_turn(state):
     if not is_finished(state):
-        state['elapsed_hours'] = min(
-            TOTAL_HOURS,
-            state['elapsed_hours'] + HOURS_PER_TURN
+        state["elapsed_hours"] = min(
+            TOTAL_HOURS, state["elapsed_hours"] + HOURS_PER_TURN
         )
-        state['turn'] += 1
+        state["turn"] += 1
+
+
+def safe_delta(action):
+    delta = action.get("delta", 0)  # 값이 없으면 0
+    if not isinstance(delta, int):  # 숫자가 아니면 0 (변화 없음)
+        return 0
+    return max(-10, min(10, delta))  # 일단 +-10으로 제한했는데, 후에 재미를 위해 수정 가능
+
+
+# 잠수 처리
+def must_reply(state, speaker):
+    """연속 잠수가 한도에 도달했으면 이번 턴은 반드시 답해야 한다."""
+    return state["agents"][speaker]["ghost_streak"] >= MAX_GHOST_TURNS
+
+
+def record_reply(state, speaker, replied):
+    """답했으면 0으로 초기화, 잠수했으면 +1."""
+    agent = state["agents"][speaker]
+    agent["ghost_streak"] = 0 if replied else agent["ghost_streak"] + 1
+
+
+# 업무 소요 시간
+def turns_needed(task):
+    """업무 시간을 턴 수로 환산 (6시간 = 1턴, 8시간이면 2턴)."""
+    return ceil(task["hours"] / HOURS_PER_TURN)
+
+
+def can_complete(state, task):
+    """착수 후 필요한 턴이 지났는지."""
+    if task["started_turn"] is None:
+        return False
+    return state["turn"] - task["started_turn"] >= turns_needed(task)
 
 
 # AI 행동 처리
 def apply_actions(state, speaker, actions):
-    if speaker not in state['agents']:
+    if speaker not in state["agents"]:
         return
 
-    agent = state['agents'][speaker]
+    agent = state["agents"][speaker]
 
     for action in actions:
-        action_type = action.get('type')
-        task = state['tasks'].get(action.get('task'))
-        task = state['tasks'].get(action.get('task'))
-        if task is not None and task['owner'] != speaker:
+        action_type = action.get("type")
+        task = state["tasks"].get(action.get("task"))
+        if task is not None and task["owner"] != speaker:
             continue  # 자기 업무가 아니면 이 행동은 무시
 
-        # 업무 시작
-        if action_type == 'start_task':
-            if task is not None and task['status'] != 'done':
-                task['status'] = 'in_progress'
+        # 업무 시작: 대기 중이거나, 시작 전에 미뤄둔 업무
+        if action_type == "start_task":
+            if task is not None and (
+                task["status"] == "pending"
+                or (task["status"] == "delayed" and task["started_turn"] is None)
+            ):
+                task["status"] = "in_progress"
+                task["started_turn"] = state["turn"]
 
         # 업무 완료
-        elif action_type == 'complete_task':
-            if task is not None and task['status'] in ('in_progress', 'delayed'):
-                task['status'] = 'done'
-                task['completed_by'] = speaker
-                task['quality'] = task_quality(agent)
+
+        # 업무 시작
+        if action_type == "start_task":
+            if task is not None and task["status"] == "pending":
+                task["status"] = "in_progress"
+                task["started_turn"] = state["turn"]
+
+        # 업무 완료
+        elif action_type == "complete_task":
+            if (
+                task is not None
+                and task["status"] in ("in_progress", "delayed")
+                and can_complete(state, task)
+            ):
+                task["status"] = "done"
+                task["completed_by"] = speaker
+                task["quality"] = task_quality(agent)
 
         # 업무 지연
-        elif action_type == 'delay_task':
-            if task is not None and task['status'] != 'done':
-                task['status'] = 'delayed'
+        elif action_type == "delay_task":
+            if task is not None and task["status"] != "done":
+                task["status"] = "delayed"
 
         # 협조도 변화
-        elif action_type == 'cooperation':
-            agent['cooperation'] = max(
-                0, min(100, agent['cooperation'] + action['delta'])
+        elif action_type == "cooperation":
+            agent["cooperation"] = max(
+                0, min(100, agent["cooperation"] + safe_delta(action))
             )
 
         # 팀 분위기 변화
-        elif action_type == 'atmosphere':
-            state['atmosphere'] = max(
-                0, min(100, state['atmosphere'] + action['delta'])
+        elif action_type == "atmosphere":
+            state["atmosphere"] = max(
+                0, min(100, state["atmosphere"] + safe_delta(action))
             )
 
-# 사용자 최종 컨펍
+
+# 사용자 업무 완료
 def complete_leader_task(state, task_key):
-    task = state['tasks'].get(task_key)
-    if task is None or task['owner'] != 'leader' or task['status'] == 'done':
+    task = state["tasks"].get(task_key)
+    if task is None or task["owner"] != "leader" or task["status"] == "done":
         return False
     # 최종 검토는 나머지 업무가 모두 끝나야 승인 가능
-    if task_key == 'review' and any(
-        t['status'] != 'done' for key, t in state['tasks'].items() if key != 'review'
+    if task_key == "review" and any(
+        t["status"] != "done" for key, t in state["tasks"].items() if key != "review"
     ):
         return False
-    task['status'] = 'done'
-    task['completed_by'] = 'leader'
-    task['quality'] = LEADER_QUALITY
+    task["status"] = "done"
+    task["completed_by"] = "leader"
+    task["quality"] = LEADER_QUALITY
     return True
-      
+
+
+# 사용자 -> 팀원 재배정
+def reassign_task(state, task_key, new_owner):
+    task = state["tasks"].get(task_key)
+    if task is None or task["status"] == "done":
+        return False  # 완료된 업무는 재배정 불가
+    if new_owner != "leader" and new_owner not in state["agents"]:
+        return False
+    task["owner"] = new_owner
+    task["status"] = "pending"
+    task['started_turn'] = None
+    return True

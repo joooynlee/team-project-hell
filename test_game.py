@@ -1,6 +1,6 @@
 import unittest
 from config import MAX_TURNS, TOTAL_HOURS
-from game import new_game, advance_turn, remaining_hours, d_day, is_finished, progress, cooperation
+from game import new_game, advance_turn, remaining_hours, d_day, is_finished, progress, cooperation, apply_actions
 
 
 class GameTests(unittest.TestCase):
@@ -32,6 +32,13 @@ class GameTests(unittest.TestCase):
         self.assertTrue(is_finished(state))
         advance_turn(state)
         self.assertEqual(state['turn'], 0)
+    
+    def test_safe_delta(self):
+        state = new_game()
+        apply_actions(state, 'job_seeker', [{'type': 'cooperation'}])               # delta 없음 → 변화 없음
+        apply_actions(state, 'job_seeker', [{'type': 'cooperation', 'delta': '5'}])  # 문자열 → 변화 없음
+        apply_actions(state, 'job_seeker', [{'type': 'cooperation', 'delta': 100}])  # 100 → +10만 반영
+        self.assertEqual(state['agents']['job_seeker']['cooperation'], 25)
 
 
 if __name__ == '__main__':
