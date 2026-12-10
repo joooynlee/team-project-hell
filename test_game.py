@@ -66,5 +66,67 @@ class GameTests(unittest.TestCase):
         state = new_game()
         self.assertEqual(grade(state), 0)
 
+
+    def test_process_turn(self):
+        from game import process_turn
+        from mock_agents import generate_responses
+        state = new_game()
+        process_turn(state, "시작하자", generate_responses)
+        self.assertEqual(state["turn"], 1)
+        self.assertEqual(remaining_hours(state), 114)
+        self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
+        self.assertEqual(len(state["messages"]), 4)
+        process_turn(state, "진행 상황 알려줘", generate_responses)
+        self.assertEqual(state["tasks"]["ppt"]["status"], "done")
+        self.assertEqual(state["tasks"]["research"]["status"], "in_progress")
+        self.assertEqual(progress(state), 50)
+        process_turn(state, "자료조사 끝났어?", generate_responses)
+        self.assertEqual(progress(state), 75)
+
+    def test_turn_ghost_limit(self):
+        from game import process_turn
+        state = new_game()
+        for _ in range(3):
+            process_turn(state, "확인 부탁해", lambda s, m: [])
+        self.assertEqual(state["agents"]["job_seeker"]["ghost_streak"], 3)
+        process_turn(state, "확인 부탁해", lambda s, m: [])
+        self.assertEqual(state["agents"]["job_seeker"]["ghost_streak"], 0)
+        self.assertEqual(state["messages"][-1]["speaker"], "job_seeker")
+
+    def test_turn_invalid_actions(self):
+        from game import process_turn
+        state = new_game()
+        responses = [{"speaker": "freshman", "text": "네", "actions": [
+            None, {"type": "start_task", "task": []},
+            {"type": "start_task", "task": "research"},
+            {"type": "cooperation", "delta": 100},
+            {"type": "cooperation", "delta": 100},
+        ]}]
+        process_turn(state, "시작", lambda s, m: responses)
+        self.assertEqual(state["tasks"]["research"]["status"], "pending")
+        self.assertEqual(state["agents"]["freshman"]["cooperation"], 90)
+
+    def test_turn_deadline_and_blank(self):
+        from game import process_turn
+        state = new_game()
+        process_turn(state, " ", lambda s, m: self.fail("blank input"))
+        for _ in range(MAX_TURNS):
+            process_turn(state, "진행", lambda s, m: [])
+        self.assertEqual(state["turn"], MAX_TURNS)
+        self.assertTrue(is_finished(state))
+        process_turn(state, "마감 이후", lambda s, m: self.fail("finished game"))
+        self.assertEqual(state["turn"], MAX_TURNS)
+
+    def test_turn_api_failure(self):
+        from game import process_turn
+        state = new_game()
+        def fail(s, m):
+            raise RuntimeError("API unavailable")
+        with self.assertRaises(RuntimeError):
+            process_turn(state, "시작", fail)
+        self.assertEqual(state["turn"], 0)
+        self.assertEqual(state["messages"], [])
+
+
 if __name__ == '__main__':
     unittest.main()
