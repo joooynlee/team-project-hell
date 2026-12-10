@@ -1,39 +1,145 @@
-"""Runnable UI starter. No LLM calls or real grading yet."""
+"""Playable API-free Streamlit prototype."""
 import streamlit as st
-from config import MAX_TURNS, HOURS_PER_TURN
-from game import new_game, remaining_hours, d_day, progress, cooperation, is_finished, advance_turn
 
-st.set_page_config(page_title='Devil’s Friend', page_icon='💬')
-st.title('조별과제 지옥')
-st.caption('Devil’s Friend · v0.3 개발용 프로토타입')
-if 'game' not in st.session_state:
+from config import MAX_TURNS, HOURS_PER_TURN
+from game import (
+    new_game, remaining_hours, d_day, progress, cooperation, is_finished,
+    process_turn, complete_leader_task, reassign_task, quality, balance,
+    grade, contributions,
+)
+from mock_agents import generate_responses
+
+STATUS = {
+    "pending": "대기", "in_progress": "진행 중",
+    "delayed": "지연", "done": "완료",
+}
+AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
+
+st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
+st.title("조별과제 지옥")
+st.caption("Devil’s Friend · v0.3 · API 미연결 테스트 모드")
+
+if "game" not in st.session_state:
     st.session_state.game = new_game()
 state = st.session_state.game
+names = {"leader": "나 (팀장)", **{
+    key: agent["name"] for key, agent in state["agents"].items()
+}}
+finished = is_finished(state)
 
-st.sidebar.header('과제 정보')
-st.sidebar.write(state['topic'])
-names = {'leader': '나 (팀장)', **{key: value['name'] for key, value in state['agents'].items()}}
-for task in state['tasks'].values():
-    st.sidebar.write(f"{task['name']} — {names[task['owner']]} ({task['weight']}%)")
-if st.sidebar.button('새 게임'):
-    st.session_state.game = new_game()
-    st.rerun()
-
-st.subheader(f'{d_day(state)} · {remaining_hours(state)}시간 남음')
-st.caption(f"{state['turn']} / {MAX_TURNS}턴 사용 · 메시지 1회 = {HOURS_PER_TURN}시간")
-for label, value in [('과제 진행률', progress(state)), ('팀원 협조도', cooperation(state)), ('팀 분위기', state['atmosphere'])]:
-    st.progress(value, text=f'{label} {value}%')
-
-st.info('개발용: 현재는 채팅 UI와 가상 시간만 동작합니다. AI 응답 및 업무 처리는 추후 연결합니다.')
-for msg in state['messages']:
-    with st.chat_message(msg['role']):
-        st.write(msg['content'])
-if is_finished(state):
-    st.warning('게임 종료 — 성적 평가 기능은 구현 예정입니다.')
-else:
-    message = st.chat_input('팀원들에게 메시지를 보내세요')
-    if message and message.strip():
-        state['messages'].append({'role': 'user', 'content': message.strip()})
-        advance_turn(state)
-        state['messages'].append({'role': 'assistant', 'content': f'[개발용 시스템] {HOURS_PER_TURN}시간 경과. AI 응답은 아직 연결되지 않았습니다.'})
+with st.sidebar:
+    st.header("과제 정보")
+    st.write(state["topic"])
+    if st.button("새 게임", key="restart"):
+        # 이전 게임의 업무 재배정 위젯도 초기화한다.
+        for key in list(st.session_state):
+            if key.startswith("owner_"):
+                del st.session_state[key]
+        st.session_state.game = new_game()
         st.rerun()
+
+    st.subheader("업무 현황")
+    for key, task in state["tasks"].items():
+        st.write(f"**{task['name']} ({task['weight']}%)**")
+        st.caption(f"{names[task['owner']]} · {STATUS[task['status']]}")
+        if finished or task["status"] == "done":
+            continue
+
+        if task["owner"] == "leader":
+            blocked = key == "review" and any(
+                other["status"] != "done"
+                for other_key, other in state["tasks"].items()
+                if other_key != "review"
+            )
+            if blocked:
+                st.caption("나머지 업무가 모두 끝나면 승인할 수 있어요.")
+            if st.button(
+                "최종 검토 승인" if key == "review" else "내 업무 완료",
+                key=f"complete_{key}", disabled=blocked,
+            ):
+                if complete_leader_task(state, key):
+                    state["messages"].append({
+                        "role": "assistant", "speaker": "system",
+                        "content": f"{task['name']} 완료 처리",
+                    })
+                    st.rerun()
+
+        if key != "review":
+            options = [owner for owner in names if owner != task["owner"]]
+            new_owner = st.selectbox(
+                "새 담당자", options, index=None,
+                placeholder="담당자 선택", format_func=names.__getitem__,
+                key=f"owner_{key}_{task['owner']}",
+            )
+            if st.button("재배정", key=f"assign_{key}", disabled=new_owner is None):
+                if reassign_task(state, key, new_owner):
+                    state["messages"].append({
+                        "role": "assistant", "speaker": "system",
+                        "content": f"{task['name']} → {names[new_owner]} 재배정",
+                    })
+                    st.rerun()
+
+    st.subheader("팀원 현황")
+    for key, agent in state["agents"].items():
+        st.write(f"{AVATARS.get(key, '')} {agent['name']}")
+        st.progress(agent["cooperation"], text=f"협조도 {agent['cooperation']}%")
+        st.caption(f"능력치 {agent['ability']} · 연속 무응답 {agent['ghost_streak']}턴")
+
+st.subheader(f"{d_day(state)} · {remaining_hours(state)}시간 남음")
+st.caption(f"{state['turn']} / {MAX_TURNS}턴 사용 · 채팅 1회 = {HOURS_PER_TURN}시간")
+for label, value in [
+    ("과제 진행률", progress(state)),
+    ("팀원 협조도", cooperation(state)),
+    ("팀 분위기", state["atmosphere"]),
+]:
+    st.progress(value, text=f"{label} {value}%")
+
+st.info("임시 AI 모드: 실제 API 호출 없이 정해진 업무를 자동으로 진행합니다. 팀장 업무 완료·재배정은 테스트용 버튼이며 시간을 소모하지 않습니다.")
+
+st.subheader("조별과제 단체 채팅")
+for msg in state["messages"]:
+    speaker = msg.get("speaker")
+    if speaker == "system":
+        st.caption(f"시스템 · {msg['content']}")
+    elif msg["role"] == "user":
+        with st.chat_message("user"):
+            st.write(msg["content"])
+    else:
+        with st.chat_message("assistant", avatar=AVATARS.get(speaker, "🤖")):
+            st.caption(names.get(speaker, "시스템"))
+            st.write(msg["content"])
+
+if finished:
+    st.divider()
+    st.subheader("최종 과제 결과")
+    if progress(state) == 100:
+        st.success("최종 검토 완료! 과제를 제출했습니다.")
+    else:
+        st.warning("마감 시간이 지났습니다. 완료된 업무만 평가에 반영합니다.")
+    score = grade(state)
+    cols = st.columns(3)
+    cols[0].metric("최종 성적", f"{score} / 100")
+    cols[1].metric("결과물 품질", f"{quality(state)} / 100")
+    cols[2].metric("기여도 균등성", f"{balance(state)} / 100")
+    st.caption("성적 = (품질 × 0.7 + 기여도 균등성 × 0.3) × 진행률 / 100")
+    st.write("**개인별 완료 업무 비중**")
+    for key, weight in contributions(state).items():
+        st.progress(weight, text=f"{names[key]} · {weight}%")
+    st.write("**업무별 결과**")
+    for task in state["tasks"].values():
+        if task["status"] == "done":
+            owner = task.get("completed_by", task["owner"])
+            st.write(f"{task['name']} · {names[owner]} · 품질 {task.get('quality', 0)}점")
+        else:
+            st.write(f"{task['name']} · 미완료")
+    st.caption("실제 PPT 파일은 생성하지 않습니다. 팀장 업무 품질은 현재 80점 고정입니다.")
+else:
+    message = st.chat_input("팀원들에게 메시지를 보내세요")
+    if message and message.strip():
+        with st.spinner("팀원들이 메시지를 확인하고 있어요..."):
+            try:
+                process_turn(state, message, generate_responses)
+            except Exception:
+                st.error("응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요.")
+            else:
+                st.rerun()
