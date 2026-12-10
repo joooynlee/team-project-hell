@@ -71,17 +71,21 @@ class GameTests(unittest.TestCase):
         from game import process_turn
         from mock_agents import generate_responses
         state = new_game()
+        from game import complete_leader_task
+        self.assertTrue(complete_leader_task(state, "planning"))
         process_turn(state, "시작하자", generate_responses)
         self.assertEqual(state["turn"], 1)
         self.assertEqual(remaining_hours(state), 114)
-        self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
+        self.assertEqual(state["tasks"]["research"]["status"], "in_progress")
+        self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
         self.assertEqual(len(state["messages"]), 4)
         process_turn(state, "진행 상황 알려줘", generate_responses)
-        self.assertEqual(state["tasks"]["ppt"]["status"], "done")
-        self.assertEqual(state["tasks"]["research"]["status"], "in_progress")
-        self.assertEqual(progress(state), 50)
+        self.assertEqual(progress(state), 15)
         process_turn(state, "자료조사 끝났어?", generate_responses)
-        self.assertEqual(progress(state), 75)
+        self.assertEqual(state["tasks"]["research"]["status"], "done")
+        self.assertEqual(progress(state), 40)
+        process_turn(state, "PPT 부탁해", generate_responses)
+        self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
 
     def test_turn_ghost_limit(self):
         from game import process_turn
@@ -135,12 +139,12 @@ class GameTests(unittest.TestCase):
         state = new_game()
         self.assertFalse(complete_leader_task(state, "review"))
         self.assertTrue(complete_leader_task(state, "planning"))
-        for message in ["시작하자", "진행 상황 알려줘", "마무리하자"]:
-            process_turn(state, message, generate_responses)
+        for _ in range(7):
+            process_turn(state, "진행 상황 알려줘", generate_responses)
         self.assertEqual(progress(state), 90)
         self.assertTrue(complete_leader_task(state, "review"))
         self.assertTrue(is_finished(state))
-        self.assertEqual(remaining_hours(state), 102)
+        self.assertEqual(remaining_hours(state), 78)
         self.assertEqual(grade(state), 73)
         self.assertEqual(set(contributions(state).values()), {25})
 
@@ -149,7 +153,9 @@ class GameTests(unittest.TestCase):
         from mock_agents import generate_responses
         state = new_game()
         self.assertFalse(reassign_task(state, "review", "freshman"))
-        process_turn(state, "시작", generate_responses)
+        self.assertTrue(complete_leader_task(state, "planning"))
+        for _ in range(4):
+            process_turn(state, "진행", generate_responses)
         self.assertFalse(reassign_task(state, "ppt", "freshman"))
         self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
         self.assertTrue(reassign_task(state, "ppt", "leader"))
@@ -158,8 +164,18 @@ class GameTests(unittest.TestCase):
         self.assertFalse(reassign_task(state, "ppt", "returning"))
         while not is_finished(state):
             advance_turn(state)
-        self.assertFalse(complete_leader_task(state, "planning"))
-        self.assertFalse(reassign_task(state, "research", "leader"))
+        self.assertFalse(complete_leader_task(state, "review"))
+        self.assertFalse(reassign_task(state, "script", "leader"))
+
+
+    def test_dependencies(self):
+        from game import complete_leader_task, reassign_task, unmet_dependencies
+        state = new_game()
+        self.assertEqual(unmet_dependencies(state, "ppt"), ["research"])
+        apply_actions(state, "freshman", [{"type": "start_task", "task": "ppt"}])
+        self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
+        self.assertTrue(reassign_task(state, "ppt", "leader"))
+        self.assertFalse(complete_leader_task(state, "ppt"))
 
 
 if __name__ == '__main__':

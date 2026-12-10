@@ -11,6 +11,7 @@ from config import (
     HOURS_PER_TURN,
     INITIAL_ATMOSPHERE,
     MAX_GHOST_TURNS,
+    TASK_DEPENDENCIES,
 )
 
 LEADER_QUALITY = 80  # 팀장 업무 품질 (임시 고정값)
@@ -92,6 +93,15 @@ def record_reply(state, speaker, replied):
     agent["ghost_streak"] = 0 if replied else agent["ghost_streak"] + 1
 
 
+# 업무 선후관계
+def unmet_dependencies(state, task_key):
+    """완료되지 않은 선행 업무의 키 목록."""
+    return [
+        key for key in TASK_DEPENDENCIES[task_key]
+        if state["tasks"][key]["status"] != "done"
+    ]
+
+
 # 업무 소요 시간
 def turns_needed(task):
     """업무 시간을 턴 수로 환산 (6시간 = 1턴, 8시간이면 2턴)."""
@@ -114,9 +124,17 @@ def apply_actions(state, speaker, actions):
 
     for action in actions:
         action_type = action.get("type")
-        task = state["tasks"].get(action.get("task"))
+        task_key = action.get("task")
+        task = state["tasks"].get(task_key)
         if task is not None and task["owner"] != speaker:
             continue  # 자기 업무가 아니면 이 행동은 무시
+
+        if action_type in ("start_task", "complete_task") and task is not None:
+            if unmet_dependencies(state, task_key):
+                continue
+            # 최종 검토는 팀장만 승인한다.
+            if task_key == "review":
+                continue
 
         # 업무 시작: 대기 중이거나, 시작 전에 미뤄둔 업무
         if action_type == "start_task":
@@ -163,10 +181,8 @@ def complete_leader_task(state, task_key):
     task = state["tasks"].get(task_key)
     if task is None or task["owner"] != "leader" or task["status"] == "done":
         return False
-    # 최종 검토는 나머지 업무가 모두 끝나야 승인 가능
-    if task_key == "review" and any(
-        t["status"] != "done" for key, t in state["tasks"].items() if key != "review"
-    ):
+    # 팀장 업무도 선행 업무가 완료된 후에만 완료 가능
+    if unmet_dependencies(state, task_key):
         return False
     task["status"] = "done"
     task["completed_by"] = "leader"

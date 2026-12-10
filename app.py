@@ -5,7 +5,7 @@ from config import MAX_TURNS, HOURS_PER_TURN
 from game import (
     new_game, remaining_hours, d_day, progress, cooperation, is_finished,
     process_turn, complete_leader_task, reassign_task, quality, balance,
-    grade, contributions,
+    grade, contributions, unmet_dependencies,
 )
 from mock_agents import generate_responses
 
@@ -45,17 +45,15 @@ with st.sidebar:
         if finished or task["status"] == "done":
             continue
 
+        blocked = unmet_dependencies(state, key)
+        if blocked:
+            waiting = ", ".join(state["tasks"][k]["name"] for k in blocked)
+            st.caption(f"선행 업무 대기: {waiting}")
+
         if task["owner"] == "leader":
-            blocked = key == "review" and any(
-                other["status"] != "done"
-                for other_key, other in state["tasks"].items()
-                if other_key != "review"
-            )
-            if blocked:
-                st.caption("나머지 업무가 모두 끝나면 승인할 수 있어요.")
             if st.button(
                 "최종 검토 승인" if key == "review" else "내 업무 완료",
-                key=f"complete_{key}", disabled=blocked,
+                key=f"complete_{key}", disabled=bool(blocked),
             ):
                 if complete_leader_task(state, key):
                     state["messages"].append({
