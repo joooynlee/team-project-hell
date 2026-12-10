@@ -128,5 +128,39 @@ class GameTests(unittest.TestCase):
         self.assertEqual(state["messages"], [])
 
 
+
+    def test_mock_full_game(self):
+        from game import process_turn, complete_leader_task, contributions
+        from mock_agents import generate_responses
+        state = new_game()
+        self.assertFalse(complete_leader_task(state, "review"))
+        self.assertTrue(complete_leader_task(state, "planning"))
+        for message in ["시작하자", "진행 상황 알려줘", "마무리하자"]:
+            process_turn(state, message, generate_responses)
+        self.assertEqual(progress(state), 90)
+        self.assertTrue(complete_leader_task(state, "review"))
+        self.assertTrue(is_finished(state))
+        self.assertEqual(remaining_hours(state), 102)
+        self.assertEqual(grade(state), 73)
+        self.assertEqual(set(contributions(state).values()), {25})
+
+    def test_task_controls(self):
+        from game import complete_leader_task, reassign_task, process_turn
+        from mock_agents import generate_responses
+        state = new_game()
+        self.assertFalse(reassign_task(state, "review", "freshman"))
+        process_turn(state, "시작", generate_responses)
+        self.assertFalse(reassign_task(state, "ppt", "freshman"))
+        self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
+        self.assertTrue(reassign_task(state, "ppt", "leader"))
+        self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
+        self.assertTrue(complete_leader_task(state, "ppt"))
+        self.assertFalse(reassign_task(state, "ppt", "returning"))
+        while not is_finished(state):
+            advance_turn(state)
+        self.assertFalse(complete_leader_task(state, "planning"))
+        self.assertFalse(reassign_task(state, "research", "leader"))
+
+
 if __name__ == '__main__':
     unittest.main()
