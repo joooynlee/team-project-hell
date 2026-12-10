@@ -158,6 +158,8 @@ def apply_actions(state, speaker, actions):
 
 # 사용자 업무 완료
 def complete_leader_task(state, task_key):
+    if is_finished(state):
+        return False
     task = state["tasks"].get(task_key)
     if task is None or task["owner"] != "leader" or task["status"] == "done":
         return False
@@ -174,11 +176,15 @@ def complete_leader_task(state, task_key):
 
 # 사용자 -> 팀원 재배정
 def reassign_task(state, task_key, new_owner):
+    if is_finished(state) or task_key == "review":
+        return False  # 마감 후 수정 및 최종 검토 재배정 금지
     task = state["tasks"].get(task_key)
     if task is None or task["status"] == "done":
         return False  # 완료된 업무는 재배정 불가
     if new_owner != "leader" and new_owner not in state["agents"]:
         return False
+    if task["owner"] == new_owner:
+        return False  # 동일 담당자 선택으로 진행 상태를 초기화하지 않음
     task["owner"] = new_owner
     task["status"] = "pending"
     task['started_turn'] = None
