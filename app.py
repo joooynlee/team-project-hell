@@ -4,16 +4,14 @@ import streamlit as st
 from config import MAX_TURNS, HOURS_PER_TURN
 from game import (
     new_game, remaining_hours, d_day, progress, cooperation, is_finished,
-    process_turn, complete_leader_task, reassign_task, quality, balance,
+    complete_leader_task, reassign_task, quality, balance,
     grade, contributions, unmet_dependencies,
 )
-import agents
+from live_turn import process_live_turn
 from character_loader import opening_messages
 from llm import get_api_key, request_chat
 
 
-def generate_responses(state, user_message):
-    return agents.generate_responses(state, user_message, request=request_chat)
 
 
 def start_game():
@@ -30,7 +28,7 @@ AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
-st.caption("Devil’s Friend · v0.3")
+st.caption("Devil’s Friend · v0.4")
 
 if not get_api_key():
     st.error("OPENAI_API_KEY가 없습니다. .env.example을 복사해 .env를 만들고 키와 모델 이름을 넣으세요.")
@@ -59,6 +57,10 @@ with st.sidebar:
     for key, task in state["tasks"].items():
         st.write(f"**{task['name']} ({task['weight']}%)**")
         st.caption(f"{names[task['owner']]} · {STATUS[task['status']]}")
+        if task.get("notes"):
+            st.caption("요구사항: " + " / ".join(task["notes"]))
+        if task["status"] == "done":
+            st.caption(f"가상 결과물 품질 {task.get('quality', 0)}점")
         if finished or task["status"] == "done":
             continue
 
@@ -88,6 +90,8 @@ with st.sidebar:
             )
             if st.button("재배정", key=f"assign_{key}", disabled=new_owner is None):
                 if reassign_task(state, key, new_owner):
+                    task.pop("work_ticks", None)
+                    task.pop("defer_streak", None)
                     state["messages"].append({
                         "role": "assistant", "speaker": "system",
                         "content": f"{task['name']} → {names[new_owner]} 재배정",
@@ -110,6 +114,7 @@ for label, value in [
     st.progress(value, text=f"{label} {value}%")
 
 st.subheader("조별과제 단체 채팅")
+st.caption("채팅으로 담당자 변경, 업무 요구사항 및 팀장 업무 완료를 지시할 수 있습니다. 시스템 메시지가 실제 게임 상태입니다.")
 for msg in state["messages"]:
     speaker = msg.get("speaker")
     if speaker == "system":
@@ -151,7 +156,7 @@ else:
     if message and message.strip():
         with st.spinner("팀원들이 메시지를 확인하고 있어요..."):
             try:
-                process_turn(state, message, generate_responses)
+                process_live_turn(state, message, request_chat)
             except Exception as exc:
                 st.error(f"응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요. ({exc})")
             else:
