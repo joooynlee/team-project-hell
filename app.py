@@ -8,11 +8,19 @@ from game import (
     grade, contributions, unmet_dependencies,
 )
 import agents
+from character_loader import opening_messages
 from llm import get_api_key, request_chat
 
 
 def generate_responses(state, user_message):
     return agents.generate_responses(state, user_message, request=request_chat)
+
+
+def start_game():
+    """새 게임 + 후니쓰들의 첫 인사 (시간은 흐르지 않음)."""
+    state = new_game()
+    state["messages"] += opening_messages(state)
+    return state
 
 STATUS = {
     "pending": "대기", "in_progress": "진행 중",
@@ -29,7 +37,7 @@ if not get_api_key():
     st.stop()
 
 if "game" not in st.session_state:
-    st.session_state.game = new_game()
+    st.session_state.game = start_game()
 state = st.session_state.game
 names = {"leader": "나 (팀장)", **{
     key: agent["name"] for key, agent in state["agents"].items()
@@ -44,7 +52,7 @@ with st.sidebar:
         for key in list(st.session_state):
             if key.startswith("owner_"):
                 del st.session_state[key]
-        st.session_state.game = new_game()
+        st.session_state.game = start_game()
         st.rerun()
 
     st.subheader("업무 현황")

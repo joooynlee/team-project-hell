@@ -3,6 +3,7 @@
 JSON 파일만 고치면 다음 채팅부터 바로 반영된다 (매 요청마다 새로 읽음).
 """
 import json
+import random
 from pathlib import Path
 
 from config import HOURS_PER_TURN, TOTAL_HOURS
@@ -10,6 +11,7 @@ from config import HOURS_PER_TURN, TOTAL_HOURS
 DATA_DIR = Path(__file__).parent / "character_data"
 MAX_EXAMPLES = 3     # 캐릭터당 프롬프트에 넣을 대화 예시 수
 DEADLINE_HOURS = 24  # 이번 턴 이후 남은 시간이 이 이하이면 마감 임박으로 본다
+OPENING_NOTICE = "조별과제 채팅방이 생성되었습니다. 과제 주제 및 역할이 자동 배정되었습니다."
 
 # 플레이어 메시지에 이 단어가 있으면 해당 상황으로 본다 (띄어쓰기 무시).
 # 위에 있는 상황의 예시가 먼저 선택된다.
@@ -82,8 +84,6 @@ def detect_situations(user_message, state=None):
         if any(word in text for word in words)
     ]
     if state is not None:
-        if state["turn"] == 0 and "greeting" not in found:
-            found.append("greeting")
         hours_left = TOTAL_HOURS - state["elapsed_hours"] - HOURS_PER_TURN
         if hours_left <= DEADLINE_HOURS and "deadline" not in found:
             found.append("deadline")
@@ -114,3 +114,16 @@ def style_guide(key, user_message, state=None):
             for ex in examples
         ]
     return "\n".join(lines)
+
+
+def opening_messages(state):
+    """게임 시작 때 채팅방에 미리 와 있는 메시지. 캐릭터마다 greeting 예시 중 하나를 고른다."""
+    messages = [{"role": "assistant", "speaker": "system", "content": OPENING_NOTICE}]
+    for key in state["agents"]:
+        greetings = [
+            ex["response"] for ex in load_character(key)["examples"]
+            if ex.get("situation") == "greeting"
+        ]
+        if greetings:
+            messages.append({"role": "assistant", "speaker": key, "content": random.choice(greetings)})
+    return messages
