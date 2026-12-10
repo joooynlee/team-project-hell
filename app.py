@@ -1,4 +1,4 @@
-"""Playable API-free Streamlit prototype."""
+"""Playable Streamlit prototype backed by the real LLM."""
 import streamlit as st
 
 from config import MAX_TURNS, HOURS_PER_TURN
@@ -7,7 +7,12 @@ from game import (
     process_turn, complete_leader_task, reassign_task, quality, balance,
     grade, contributions, unmet_dependencies,
 )
-from mock_agents import generate_responses
+import agents
+from llm import get_api_key, request_chat
+
+
+def generate_responses(state, user_message):
+    return agents.generate_responses(state, user_message, request=request_chat)
 
 STATUS = {
     "pending": "대기", "in_progress": "진행 중",
@@ -17,7 +22,11 @@ AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
-st.caption("Devil’s Friend · v0.3 · API 미연결 테스트 모드")
+st.caption("Devil’s Friend · v0.3")
+
+if not get_api_key():
+    st.error("OPENAI_API_KEY가 없습니다. .env.example을 복사해 .env를 만들고 키와 모델 이름을 넣으세요.")
+    st.stop()
 
 if "game" not in st.session_state:
     st.session_state.game = new_game()
@@ -92,8 +101,6 @@ for label, value in [
 ]:
     st.progress(value, text=f"{label} {value}%")
 
-st.info("임시 AI 모드: 실제 API 호출 없이 정해진 업무를 자동으로 진행합니다. 팀장 업무 완료·재배정은 테스트용 버튼이며 시간을 소모하지 않습니다.")
-
 st.subheader("조별과제 단체 채팅")
 for msg in state["messages"]:
     speaker = msg.get("speaker")
@@ -137,7 +144,7 @@ else:
         with st.spinner("팀원들이 메시지를 확인하고 있어요..."):
             try:
                 process_turn(state, message, generate_responses)
-            except Exception:
-                st.error("응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요.")
+            except Exception as exc:
+                st.error(f"응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요. ({exc})")
             else:
                 st.rerun()
