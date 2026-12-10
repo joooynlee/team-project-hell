@@ -18,3 +18,12 @@ TASKS = {
     'script': {'name': '발표 대본 작성', 'owner': 'returning', 'weight': 25, 'hours': 4},
     'review': {'name': '최종 검토', 'owner': 'leader', 'weight': 10, 'hours': 2},
 }
+
+# 업무별 선행 조건 (MVP: 직렬 진행).
+TASK_DEPENDENCIES = {
+    'planning': (),
+    'research': ('planning',),
+    'ppt': ('research',),
+    'script': ('ppt',),
+    'review': ('planning', 'research', 'ppt', 'script'),
+}

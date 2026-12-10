@@ -11,6 +11,7 @@ from config import (
     HOURS_PER_TURN,
     INITIAL_ATMOSPHERE,
     MAX_GHOST_TURNS,
+    TASK_DEPENDENCIES,
 )
 
 LEADER_QUALITY = 80  # 팀장 업무 품질 (임시 고정값)
@@ -92,6 +93,15 @@ def record_reply(state, speaker, replied):
     agent["ghost_streak"] = 0 if replied else agent["ghost_streak"] + 1
 
 
+# 업무 선후관계
+def unmet_dependencies(state, task_key):
+    """완료되지 않은 선행 업무의 키 목록."""
+    return [
+        key for key in TASK_DEPENDENCIES[task_key]
+        if state["tasks"][key]["status"] != "done"
+    ]
+
+
 # 업무 소요 시간
 def turns_needed(task):
     """업무 시간을 턴 수로 환산 (6시간 = 1턴, 8시간이면 2턴)."""
@@ -114,9 +124,17 @@ def apply_actions(state, speaker, actions):
 
     for action in actions:
         action_type = action.get("type")
-        task = state["tasks"].get(action.get("task"))
+        task_key = action.get("task")
+        task = state["tasks"].get(task_key)
         if task is not None and task["owner"] != speaker:
             continue  # 자기 업무가 아니면 이 행동은 무시
+
+        if action_type in ("start_task", "complete_task") and task is not None:
+            if unmet_dependencies(state, task_key):
+                continue
+            # 최종 검토는 팀장만 승인한다.
+            if task_key == "review":
+                continue
 
         # 업무 시작: 대기 중이거나, 시작 전에 미뤄둔 업무
         if action_type == "start_task":
@@ -158,13 +176,13 @@ def apply_actions(state, speaker, actions):
 
 # 사용자 업무 완료
 def complete_leader_task(state, task_key):
+    if is_finished(state):
+        return False
     task = state["tasks"].get(task_key)
     if task is None or task["owner"] != "leader" or task["status"] == "done":
         return False
-    # 최종 검토는 나머지 업무가 모두 끝나야 승인 가능
-    if task_key == "review" and any(
-        t["status"] != "done" for key, t in state["tasks"].items() if key != "review"
-    ):
+    # 팀장 업무도 선행 업무가 완료된 후에만 완료 가능
+    if unmet_dependencies(state, task_key):
         return False
     task["status"] = "done"
     task["completed_by"] = "leader"
@@ -174,11 +192,15 @@ def complete_leader_task(state, task_key):
 
 # 사용자 -> 팀원 재배정
 def reassign_task(state, task_key, new_owner):
+    if is_finished(state) or task_key == "review":
+        return False  # 마감 후 수정 및 최종 검토 재배정 금지
     task = state["tasks"].get(task_key)
     if task is None or task["status"] == "done":
         return False  # 완료된 업무는 재배정 불가
     if new_owner != "leader" and new_owner not in state["agents"]:
         return False
+    if task["owner"] == new_owner:
+        return False  # 동일 담당자 선택으로 진행 상태를 초기화하지 않음
     task["owner"] = new_owner
     task["status"] = "pending"
     task['started_turn'] = None
@@ -217,3 +239,84 @@ def balance(state):
 def grade(state):
     """README 공식: (품질 70% + 기여도 균등성 30%) × 진행률/100."""
     return round((quality(state) * 0.7 + balance(state) * 0.3) * progress(state) / 100)
+
+
+# 게임 턴 통합 처리
+def process_turn(state, user_message, generate_responses):
+    """메시지 한 번을 처리한다. 응답 생성 함수는 외부에서 전달한다."""
+    user_message = user_message.strip()
+    if is_finished(state) or not user_message:
+        return state
+
+    # AI는 현재 상태를 읽기만 한다. API 실패 시 시간도 흐르지 않는다.
+    responses = generate_responses(deepcopy(state), user_message)
+    if not isinstance(responses, list):
+        raise ValueError("AI 응답은 목록이어야 합니다.")
+
+    state["messages"].append({"role": "user", "content": user_message})
+    # 마지막 턴도 6시간을 소모하며, 그 턴의 응답까지 반영한다.
+    advance_turn(state)
+
+    replied = set()
+    for response in responses:
+        if not isinstance(response, dict):
+            continue
+        speaker = response.get("speaker")
+        text = response.get("text")
+        if (
+            not isinstance(speaker, str)
+            or speaker not in state["agents"]
+            or speaker in replied
+            or not isinstance(text, str)
+            or not text.strip()
+        ):
+            continue
+
+        # 잘못된 행동은 건너뛰고, 같은 행동의 중복 적용은 막는다.
+        actions = response.get("actions", [])
+        valid_actions = []
+        seen = set()
+        if isinstance(actions, list):
+            for action in actions:
+                if not isinstance(action, dict):
+                    continue
+                kind = action.get("type")
+                if kind in ("start_task", "complete_task", "delay_task"):
+                    task = action.get("task")
+                    if not isinstance(task, str) or task not in state["tasks"]:
+                        continue
+                    key = (kind, task)
+                    clean = {"type": kind, "task": task}
+                elif kind in ("cooperation", "atmosphere"):
+                    delta = action.get("delta")
+                    if type(delta) is not int:
+                        continue
+                    key = (kind, None)
+                    clean = {"type": kind, "delta": delta}
+                else:
+                    continue
+                if key not in seen:
+                    valid_actions.append(clean)
+                    seen.add(key)
+
+        state["messages"].append({
+            "role": "assistant",
+            "speaker": speaker,
+            "content": text.strip(),
+        })
+        apply_actions(state, speaker, valid_actions)
+        replied.add(speaker)
+
+    # 취준생은 연속 3턴까지 잠수 가능. 그 다음에는 최소한 답장을 남긴다.
+    if "job_seeker" not in replied and must_reply(state, "job_seeker"):
+        state["messages"].append({
+            "role": "assistant",
+            "speaker": "job_seeker",
+            "content": "죄송해요. 이제 메시지 확인했어요.",
+        })
+        replied.add("job_seeker")
+
+    for speaker in state["agents"]:
+        record_reply(state, speaker, speaker in replied)
+
+    return state
