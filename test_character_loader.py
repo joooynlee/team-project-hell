@@ -22,6 +22,19 @@ class CharacterDataTests(unittest.TestCase):
                     self.assertIn(ex.get("situation"), loader.SITUATIONS, ex)
         self.assertTrue(loader.load_common_rules())
 
+    def test_opening_messages(self):
+        state = new_game()
+        opening = loader.opening_messages(state)
+        self.assertEqual(opening[0]["speaker"], "system")
+        self.assertEqual([m["speaker"] for m in opening[1:]], list(state["agents"]))
+        for msg in opening[1:]:
+            greetings = [
+                ex["response"] for ex in loader.load_character(msg["speaker"])["examples"]
+                if ex["situation"] == "greeting"
+            ]
+            self.assertIn(msg["content"], greetings)
+        self.assertEqual(state["turn"], 0)
+
     def test_prompt_includes_style(self):
         system = build_messages(new_game(), "자료조사 부탁해")[0]["content"]
         self.assertIn("공통 말투 규칙", system)
@@ -81,11 +94,9 @@ class SituationTests(unittest.TestCase):
 
     def test_game_state(self):
         state = new_game()
-        self.assertIn("greeting", loader.detect_situations("ㅇㅇ", state))
+        self.assertEqual(loader.detect_situations("ㅇㅇ", state), [])  # 첫인사는 시작 메시지로 대신함
         state["turn"], state["elapsed_hours"] = 17, 102  # 이번 턴 후 12시간 남음
-        found = loader.detect_situations("ㅇㅇ", state)
-        self.assertIn("deadline", found)
-        self.assertNotIn("greeting", found)
+        self.assertIn("deadline", loader.detect_situations("ㅇㅇ", state))
 
     def test_select_examples(self):
         examples = [{"situation": s, "response": s} for s in ("greeting", "praise", "deadline", "small_talk")]

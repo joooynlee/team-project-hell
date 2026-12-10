@@ -84,7 +84,7 @@ JSON 파일만 고치면 다음 채팅부터 반영된다. 앱을 다시 실행�
 
 상황(`situation`): `greeting` 첫인사, `task_request` 업무 요청, `task_progress` 진행 확인, `excuse` 변명, `deadline` 마감 임박, `conflict` 갈등, `praise` 칭찬, `criticism` 지적, `small_talk` 잡담, `flirting` 복학생의 가벼운 플러팅.
 
-`character_loader.py`가 플레이어 메시지의 키워드와 게임 상태(첫 턴, 남은 24시간 이하)로 상황을 고르고, 캐릭터당 예시를 최대 3개만 프롬프트에 넣는다. 키워드는 `SITUATION_KEYWORDS`에서 수정한다. 파일이 없으면 `prompts.py`의 기본 성격 설정만 사용하고, JSON 문법이 틀리면 화면에 파일 이름과 함께 오류가 표시된다.
+`character_loader.py`가 플레이어 메시지의 키워드와 게임 상태(남은 24시간 이하)로 상황을 고르고, 캐릭터당 예시를 최대 3개만 프롬프트에 넣는다. 게임을 시작하면 각 캐릭터의 `greeting` 예시 중 하나가 채팅방에 미리 표시된다. 시간은 흐르지 않는다. 키워드는 `SITUATION_KEYWORDS`에서 수정한다. 파일이 없으면 `prompts.py`의 기본 성격 설정만 사용하고, JSON 문법이 틀리면 화면에 파일 이름과 함께 오류가 표시된다.
 
 원본 영상 자막은 저장소에 올리지 않고, 분석한 말투 특징과 직접 작성한 예시만 저장한다.
 
