@@ -34,6 +34,7 @@ macOS/Linux:
 - 게임 로직: 업무 착수·완료·지연, 협조도·분위기 변화, 팀장 업무 완료 및 최종 검토 승인, 미완료 업무 재배정, 연속 잠수 턴 기록, 품질·기여도 균등성·성적 계산.
 - `process_turn()`으로 채팅과 게임 상태를 연결.
 - `llm.py`의 `request_chat()`으로 OpenAI Chat Completions(JSON 모드, 30초 제한)를 호출해 웹 UI에서 실제 AI 응답을 사용.
+- `character_data/`의 JSON으로 캐릭터별 말투와 상황별 대화 예시를 프롬프트에 넣음. 현재 예시는 임시 창작 데이터.
 - 웹 UI: 업무 현황과 담당자 재배정, 팀장 업무 완료, 팀원 정보, 최종 결과 화면.
 - 선행 업무 검증 및 대기 이유 표시, 캐릭터별 시스템 프롬프트와 JSON 파싱 구현. 외부 요청 함수를 주입해 API 없이 테스트 가능.
 - 미구현: 실제 AI 대화 품질 검증(프롬프트 조정), 추가 AI 간 대화, 완료 업무 재작업, 채팅 내용 기반 팀장 기여도 평가.
@@ -69,6 +70,24 @@ macOS/Linux:
 | `cooperation` | `delta` | 정수, 한 번에 ±10까지 |
 | `atmosphere` | `delta` | 정수, 한 번에 ±10까지 |
 
+## 캐릭터 말투 데이터
+JSON 파일만 고치면 다음 채팅부터 반영된다. 앱을 다시 실행할 필요 없다.
+
+| 파일 | 내용 |
+|---|---|
+| `character_data/common.json` | `style_rules`: 세 조원 공통 말투 규칙 |
+| `character_data/freshman.json` 등 | 파일 이름은 캐릭터 키(`freshman`, `returning`, `job_seeker`)와 같아야 함 |
+
+캐릭터 파일 항목:
+- `speech_patterns` 말투 특징, `common_expressions` 자주 쓰는 표현, `behavior_patterns` 행동 패턴, `avoid` 하지 않는 말투
+- `examples`: `{"situation", "context", "response", "source"}` 목록. `source`는 참고한 영상 정보(없으면 `null`)
+
+상황(`situation`): `greeting` 첫인사, `task_request` 업무 요청, `task_progress` 진행 확인, `excuse` 변명, `deadline` 마감 임박, `conflict` 갈등, `praise` 칭찬, `criticism` 지적, `small_talk` 잡담, `flirting` 복학생의 가벼운 플러팅.
+
+`character_loader.py`가 플레이어 메시지의 키워드와 게임 상태(첫 턴, 남은 24시간 이하)로 상황을 고르고, 캐릭터당 예시를 최대 3개만 프롬프트에 넣는다. 키워드는 `SITUATION_KEYWORDS`에서 수정한다. 파일이 없으면 `prompts.py`의 기본 성격 설정만 사용하고, JSON 문법이 틀리면 화면에 파일 이름과 함께 오류가 표시된다.
+
+원본 영상 자막은 저장소에 올리지 않고, 분석한 말투 특징과 직접 작성한 예시만 저장한다.
+
 ## 점수 계산
 - 업무 품질: 완료 시점의 능력치×0.6 + 협조도×0.4 (팀장 업무는 80 고정, 임시값).
 - 전체 품질: 완료 업무 품질을 업무 비중으로 가중 평균.
@@ -76,13 +95,13 @@ macOS/Linux:
 - 성적: (품질×0.7 + 균등성×0.3) × 진행률/100.
 
 ## 분업 제안
-- `feature/ai-agents`: agents.py, prompts.py, llm.py (AI 담당)
+- `feature/ai-agents`, `feature/character-speech`: agents.py, prompts.py, llm.py, character_loader.py, character_data/ (AI 담당)
 - `feature/game-ui`: game.py, app.py (게임/웹 담당)
 - config.py 및 AI 응답 스키마는 합의 후 수정. main은 실행 가능한 버전 유지.
 
 ## 테스트
 ```bash
-python -m unittest test_game.py test_agents.py -v
+python -m unittest test_game.py test_agents.py test_character_loader.py -v
 ```
 
 API 키는 Git에 올리지 않는다. 실제 결과물은 생성하지 않는 시뮬레이션이며, 캐릭터는 허구적 설정이다.

@@ -1,6 +1,7 @@
 """Character prompts and a compact game snapshot for one LLM request."""
 import json
 
+from character_loader import load_common_rules, style_guide
 from config import MAX_GHOST_TURNS, TOTAL_HOURS, HOURS_PER_TURN
 from game import unmet_dependencies, turns_needed
 
@@ -38,6 +39,7 @@ cooperation과 atmosphere는 각각 응답당 정수 -10~10으로 최대 한 번
 단순 인사나 무관한 대화는 업무 완료나 점수 상승의 충분한 근거가 아니다.
 행동 없이 대화만 할 수 있다. 완료 행동은 착수 후 필요한 시간이 지났을 때만 가능하다.
 업무 재배정, 팀장 업무 완료, 점수 직접 변경은 하지 않는다.
+캐릭터 설정의 말투와 대화 예시는 참고용이다. 예시 문장을 그대로 복사하지 말고 현재 상황에 맞게 새로 말한다.
 출력은 JSON 객체 하나만 사용한다. 예:
 {"responses":[{"speaker":"freshman","text":"넵! 자료 받으면 시작할게요.","actions":[]}]}
 actions는 {"type":"start_task","task":"ppt"} 또는 complete_task, delay_task,
@@ -72,8 +74,18 @@ def build_messages(state, user_message):
         "recent_messages": state["messages"][-12:],
         "player_message": user_message,
     }
-    personas = "\n".join(f"{key}: {value}" for key, value in PERSONAS.items())
+    # 1 게임 규칙 → 공통 말투 → 캐릭터별 2 성격, 3 말투, 4 예시 (character_data/*.json)
+    sections = [SYSTEM_PROMPT]
+    rules = load_common_rules()
+    if rules:
+        sections.append("공통 말투 규칙:\n" + "\n".join(f"- {rule}" for rule in rules))
+    characters = []
+    for key, persona in PERSONAS.items():
+        guide = style_guide(key, user_message, state)
+        characters.append(f"[{key}]\n성격: {persona}" + (f"\n{guide}" if guide else ""))
+    sections.append("캐릭터 설정:\n" + "\n\n".join(characters))
     return [
-        {"role": "system", "content": SYSTEM_PROMPT + "\n\n캐릭터 설정:\n" + personas},
+        {"role": "system", "content": "\n\n".join(sections)},
+        # 5 현재 게임 상태와 채팅 내역
         {"role": "user", "content": json.dumps(snapshot, ensure_ascii=False)},
     ]
