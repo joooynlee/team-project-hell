@@ -27,7 +27,7 @@ macOS/Linux:
 ```
 
 ### API 키 설정
-`.env.example`을 복사해 `.env`를 만들고 `OPENAI_API_KEY`, `OPENAI_MODEL`을 입력한다. 키가 없으면 앱이 안내 메시지를 보여주고 멈춘다. Streamlit Cloud에서는 `.streamlit/secrets.toml`에 같은 이름으로 넣는다.
+`.env.example`을 복사해 `.env`를 만들고 `OPENAI_API_KEY`, `OPENAI_MODEL`을 입력한다. `OPENAI_REASONING_EFFORT`(선택)는 none/low/medium 중 하나이며 낮을수록 빠르다.키가 없으면 앱이 안내 메시지를 보여주고 멈춘다. Streamlit Cloud에서는 `.streamlit/secrets.toml`에 같은 이름으로 넣는다.
 
 ## 현재 구현 범위
 - 초기 상태, 무작위 주제, 기본 역할, 채팅 UI, 3가지 지표 표시, 6시간 턴 및 마감, 재시작.

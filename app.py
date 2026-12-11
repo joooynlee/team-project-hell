@@ -1,11 +1,12 @@
 """Playable Streamlit prototype backed by the real LLM."""
+from datetime import datetime, timedelta
+
 import streamlit as st
 
-from config import MAX_TURNS, HOURS_PER_TURN
+from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS
 from game import (
-    new_game, remaining_hours, d_day, progress, cooperation, is_finished,
-    complete_leader_task, reassign_task, quality, balance,
-    grade, contributions, unmet_dependencies,
+    new_game, remaining_hours, progress, is_finished, complete_leader_task,
+    quality, balance, grade, contributions,
 )
 from live_turn import process_live_turn
 from character_loader import opening_messages
@@ -20,11 +21,16 @@ def start_game():
     state["messages"] += opening_messages(state)
     return state
 
-STATUS = {
-    "pending": "대기", "in_progress": "진행 중",
-    "delayed": "지연", "done": "완료",
-}
 AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
+WEEKDAYS = "월화수목금토일"
+
+
+def day_label(when):
+    return f"{when.year}년 {when.month}월 {when.day}일 {WEEKDAYS[when.weekday()]}요일"
+
+
+def time_label(when):
+    return f"{'오전' if when.hour < 12 else '오후'} {when.hour % 12 or 12}:{when.minute:02d}"
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
@@ -37,6 +43,8 @@ if not get_api_key():
 if "game" not in st.session_state:
     st.session_state.game = start_game()
 state = st.session_state.game
+# 게임 속 시간은 채팅방을 만든 지금 시각부터 흐른다.
+state.setdefault("started_at", datetime.now().replace(second=0, microsecond=0))
 names = {"leader": "나 (팀장)", **{
     key: agent["name"] for key, agent in state["agents"].items()
 }}
@@ -46,57 +54,8 @@ with st.sidebar:
     st.header("과제 정보")
     st.write(state["topic"])
     if st.button("새 게임", key="restart"):
-        # 이전 게임의 업무 재배정 위젯도 초기화한다.
-        for key in list(st.session_state):
-            if key.startswith("owner_"):
-                del st.session_state[key]
         st.session_state.game = start_game()
         st.rerun()
-
-    st.subheader("업무 현황")
-    for key, task in state["tasks"].items():
-        st.write(f"**{task['name']} ({task['weight']}%)**")
-        st.caption(f"{names[task['owner']]} · {STATUS[task['status']]}")
-        if task.get("notes"):
-            st.caption("요구사항: " + " / ".join(task["notes"]))
-        if task["status"] == "done":
-            st.caption(f"가상 결과물 품질 {task.get('quality', 0)}점")
-        if finished or task["status"] == "done":
-            continue
-
-        blocked = unmet_dependencies(state, key)
-        if blocked:
-            waiting = ", ".join(state["tasks"][k]["name"] for k in blocked)
-            st.caption(f"선행 업무 대기: {waiting}")
-
-        if task["owner"] == "leader":
-            if st.button(
-                "최종 검토 승인" if key == "review" else "내 업무 완료",
-                key=f"complete_{key}", disabled=bool(blocked),
-            ):
-                if complete_leader_task(state, key):
-                    state["messages"].append({
-                        "role": "assistant", "speaker": "system",
-                        "content": f"{task['name']} 완료 처리",
-                    })
-                    st.rerun()
-
-        if key != "review":
-            options = [owner for owner in names if owner != task["owner"]]
-            new_owner = st.selectbox(
-                "새 담당자", options, index=None,
-                placeholder="담당자 선택", format_func=names.__getitem__,
-                key=f"owner_{key}_{task['owner']}",
-            )
-            if st.button("재배정", key=f"assign_{key}", disabled=new_owner is None):
-                if reassign_task(state, key, new_owner):
-                    task.pop("work_ticks", None)
-                    task.pop("defer_streak", None)
-                    state["messages"].append({
-                        "role": "assistant", "speaker": "system",
-                        "content": f"{task['name']} → {names[new_owner]} 재배정",
-                    })
-                    st.rerun()
 
     st.subheader("팀원 현황")
     for key, agent in state["agents"].items():
@@ -104,18 +63,60 @@ with st.sidebar:
         st.progress(agent["cooperation"], text=f"협조도 {agent['cooperation']}%")
         st.caption(f"능력치 {agent['ability']} · 연속 무응답 {agent['ghost_streak']}턴")
 
-st.subheader(f"{d_day(state)} · {remaining_hours(state)}시간 남음")
-st.caption(f"{state['turn']} / {MAX_TURNS}턴 사용 · 채팅 1회 = {HOURS_PER_TURN}시간")
-for label, value in [
-    ("과제 진행률", progress(state)),
-    ("팀원 협조도", cooperation(state)),
-    ("팀 분위기", state["atmosphere"]),
-]:
-    st.progress(value, text=f"{label} {value}%")
+# 화면 스타일: 남은 시간·진행률 고정 헤더, 카톡식 날짜 구분선
+header_bg = "#171614" if st.context.theme.type == "dark" else "#ffffff"  # Streamlit 기본 테마 배경색
+st.html(f"""
+<style>
+/* 고정은 container를 감싸는 바깥 칸에 걸어야 동작한다 */
+[data-testid="stLayoutWrapper"]:has(> .st-key-status_header) {{
+    position: sticky;
+    top: 3.75rem;  /* Streamlit 상단 메뉴 바로 아래 */
+    z-index: 100;
+    background-color: {header_bg};
+    padding: 0.5rem 0 0.75rem;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.3);
+}}
+.date-divider {{
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.75rem 0;
+    font-size: 0.85rem;
+    opacity: 0.8;
+}}
+.date-divider::before, .date-divider::after {{
+    content: "";
+    flex: 1;
+    border-top: 1px solid rgba(128, 128, 128, 0.4);
+}}
+.date-divider span {{
+    padding: 0.2rem 0.9rem;
+    border-radius: 999px;
+    background-color: rgba(128, 128, 128, 0.15);
+}}
+</style>
+""")
+with st.container(key="status_header"):
+    deadline = state["started_at"] + timedelta(hours=TOTAL_HOURS)
+    st.subheader(f"마감까지 {remaining_hours(state)}시간")
+    st.caption(
+        f"마감 {deadline.month}월 {deadline.day}일 {WEEKDAYS[deadline.weekday()]}요일 "
+        f"{time_label(deadline)} · {state['turn']} / {MAX_TURNS}턴 사용 · 채팅 1회 = {HOURS_PER_TURN}시간"
+    )
+    st.progress(progress(state), text=f"과제 진행률 {progress(state)}%")
 
-st.subheader("조별과제 단체 채팅")
-st.caption("채팅으로 담당자 변경, 업무 요구사항 및 팀장 업무 완료를 지시할 수 있습니다. 시스템 메시지가 실제 게임 상태입니다.")
+shown_day, sent = None, 0
 for msg in state["messages"]:
+    # 팀장 채팅 1번 = 1턴. 몇 번째 턴의 메시지인지로 게임 속 날짜를 계산하고,
+    # 날짜가 바뀌면 구분선을 넣는다.
+    if msg["role"] == "user":
+        sent += 1
+    turn = max(0, sent - 1)
+    day = (state["started_at"] + timedelta(hours=turn * HOURS_PER_TURN)).date()
+    if day != shown_day:
+        st.markdown(f'<div class="date-divider"><span>📅 {day_label(day)}</span></div>',
+                    unsafe_allow_html=True)
+        shown_day = day
     speaker = msg.get("speaker")
     if speaker == "system":
         st.caption(f"시스템 · {msg['content']}")
@@ -155,6 +156,12 @@ else:
     message = st.chat_input("팀원들에게 메시지를 보내세요")
     if message and message.strip():
         with st.spinner("팀원들이 메시지를 확인하고 있어요..."):
+            # 팀장의 첫 채팅 = 전체 기획 공유. 이번 턴부터 자료조사를 시작할 수 있다.
+            if complete_leader_task(state, "planning"):
+                state["messages"].append({
+                    "role": "assistant", "speaker": "system",
+                    "content": "팀장이 전체 기획안을 공유했습니다 (전체 기획 완료)",
+                })
             try:
                 process_live_turn(state, message, request_chat)
             except Exception as exc:
