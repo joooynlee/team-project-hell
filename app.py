@@ -1,4 +1,6 @@
 """Playable Streamlit prototype backed by the real LLM."""
+import html
+import time
 from datetime import datetime, timedelta
 
 import streamlit as st
@@ -23,6 +25,7 @@ def start_game():
 
 AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
 WEEKDAYS = "월화수목금토일"
+START_TIME = datetime(2026, 12, 16, 10, 0)  # 게임 속 시작 시각: 12월 16일 수요일 오전 10시
 
 
 def day_label(when):
@@ -31,6 +34,57 @@ def day_label(when):
 
 def time_label(when):
     return f"{'오전' if when.hour < 12 else '오후'} {when.hour % 12 or 12}:{when.minute:02d}"
+
+
+# 답장까지 걸리는 분: 새내기는 바로, 취준생은 한참 뒤에
+REPLY_MINUTES = {"freshman": 1, "returning": 3, "job_seeker": 7}
+
+
+def unread_counts(messages, members, read_now=()):
+    """카톡 안읽음 숫자: 내 메시지 뒤로 아직 한마디도 안 한 조원 수.
+    조원이 말을 하면 그 앞의 메시지를 모두 읽은 것으로 본다. read_now는 방금 읽은 조원."""
+    counts, spoken = {}, set(read_now)
+    for i in range(len(messages) - 1, -1, -1):
+        msg = messages[i]
+        if msg.get("speaker") in members:
+            spoken.add(msg["speaker"])
+        elif msg["role"] == "user":
+            counts[i] = len(set(members) - spoken)
+    return counts
+
+
+def chat_html(messages, names, read_now=()):
+    """메시지를 카톡처럼 말풍선 HTML로 만든다. 날짜가 바뀌면 구분선을 넣는다."""
+    unread = unread_counts(messages, [key for key in names if key != "leader"], read_now)
+    parts, shown_day, sent, turn, minutes = [], None, 0, 0, 0
+    for i, msg in enumerate(messages):
+        speaker = msg.get("speaker")
+        # 팀장 채팅 1번 = 1턴. 턴이 바뀌면 그 턴 시작 시각부터 다시 센다.
+        if msg["role"] == "user":
+            sent += 1
+        if max(0, sent - 1) != turn:
+            turn, minutes = max(0, sent - 1), 0
+        minutes += REPLY_MINUTES.get(speaker, 0)
+        when = START_TIME + timedelta(hours=turn * HOURS_PER_TURN, minutes=minutes)
+        if when.date() != shown_day:
+            parts.append(f'<div class="date-divider">{day_label(when)}</div>')
+            shown_day = when.date()
+
+        text = html.escape(msg["content"]).replace("\n", "<br>")
+        clock = f'<span class="chat-time">{time_label(when)}</span>'
+        if speaker == "system":
+            parts.append(f'<div class="chat-system">{text}</div>')
+        elif msg["role"] == "user":
+            badge = f'<span class="unread">{unread[i]}</span>' if unread[i] else ""
+            parts.append(f'<div class="chat-row me"><div class="chat-meta">{badge}{clock}</div>'
+                         f'<div class="bubble me">{text}</div></div>')
+        else:
+            parts.append(
+                f'<div class="chat-row"><div class="avatar">{AVATARS.get(speaker, "🤖")}</div>'
+                f'<div class="chat-body"><div class="chat-name">{names.get(speaker, "")}</div>'
+                f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div></div></div>'
+            )
+    return "".join(parts)
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
@@ -43,8 +97,6 @@ if not get_api_key():
 if "game" not in st.session_state:
     st.session_state.game = start_game()
 state = st.session_state.game
-# 게임 속 시간은 채팅방을 만든 지금 시각부터 흐른다.
-state.setdefault("started_at", datetime.now().replace(second=0, microsecond=0))
 names = {"leader": "나 (팀장)", **{
     key: agent["name"] for key, agent in state["agents"].items()
 }}
@@ -63,8 +115,10 @@ with st.sidebar:
         st.progress(agent["cooperation"], text=f"협조도 {agent['cooperation']}%")
         st.caption(f"능력치 {agent['ability']} · 연속 무응답 {agent['ghost_streak']}턴")
 
-# 화면 스타일: 남은 시간·진행률 고정 헤더, 카톡식 날짜 구분선
-header_bg = "#171614" if st.context.theme.type == "dark" else "#ffffff"  # Streamlit 기본 테마 배경색
+# 화면 스타일: 남은 시간·진행률 고정 헤더, 카톡식 날짜 구분선과 말풍선
+dark = st.context.theme.type == "dark"
+header_bg = "#171614" if dark else "#ffffff"  # Streamlit 기본 테마 배경색
+bubble_bg = "#2D2B27" if dark else "#F0F2F6"  # 조원 말풍선
 st.html(f"""
 <style>
 /* 고정은 container를 감싸는 바깥 칸에 걸어야 동작한다 */
@@ -80,24 +134,92 @@ st.html(f"""
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin: 0.75rem 0;
-    font-size: 0.85rem;
-    opacity: 0.8;
+    margin: 1rem 0;
+    font-size: 0.8rem;
+    opacity: 0.65;
 }}
 .date-divider::before, .date-divider::after {{
     content: "";
     flex: 1;
     border-top: 1px solid rgba(128, 128, 128, 0.4);
 }}
-.date-divider span {{
-    padding: 0.2rem 0.9rem;
-    border-radius: 999px;
-    background-color: rgba(128, 128, 128, 0.15);
+.chat-row {{
+    display: flex;
+    gap: 0.6rem;
+    margin: 0.7rem 0;
+}}
+.chat-row.me {{
+    justify-content: flex-end;
+    align-items: flex-end;
+}}
+.avatar {{
+    flex-shrink: 0;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 40%;
+    background-color: {bubble_bg};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+}}
+.chat-body {{
+    min-width: 0;
+    max-width: 75%;
+}}
+.chat-name {{
+    font-size: 0.8rem;
+    opacity: 0.75;
+    margin-bottom: 0.25rem;
+}}
+.chat-line {{
+    display: flex;
+    align-items: flex-end;
+    gap: 0.4rem;
+}}
+.bubble {{
+    padding: 0.5rem 0.85rem;
+    border-radius: 1rem;
+    border-top-left-radius: 0.25rem;
+    background-color: {bubble_bg};
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}}
+.bubble.me {{
+    max-width: 75%;
+    border-top-left-radius: 1rem;
+    border-top-right-radius: 0.25rem;
+    background-color: #FEE500;  /* 카톡 노란 말풍선 */
+    color: #191919;
+}}
+.chat-time {{
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    opacity: 0.6;
+    white-space: nowrap;
+}}
+.chat-meta {{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.1rem;
+}}
+.unread {{
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #F2B705;  /* 카톡 안읽음 숫자 */
+}}
+.chat-system {{
+    text-align: center;
+    font-size: 0.8rem;
+    opacity: 0.65;
+    margin: 0.6rem 0;
 }}
 </style>
 """)
 with st.container(key="status_header"):
-    deadline = state["started_at"] + timedelta(hours=TOTAL_HOURS)
+    deadline = START_TIME + timedelta(hours=TOTAL_HOURS)
     st.subheader(f"마감까지 {remaining_hours(state)}시간")
     st.caption(
         f"마감 {deadline.month}월 {deadline.day}일 {WEEKDAYS[deadline.weekday()]}요일 "
@@ -105,28 +227,8 @@ with st.container(key="status_header"):
     )
     st.progress(progress(state), text=f"과제 진행률 {progress(state)}%")
 
-shown_day, sent = None, 0
-for msg in state["messages"]:
-    # 팀장 채팅 1번 = 1턴. 몇 번째 턴의 메시지인지로 게임 속 날짜를 계산하고,
-    # 날짜가 바뀌면 구분선을 넣는다.
-    if msg["role"] == "user":
-        sent += 1
-    turn = max(0, sent - 1)
-    day = (state["started_at"] + timedelta(hours=turn * HOURS_PER_TURN)).date()
-    if day != shown_day:
-        st.markdown(f'<div class="date-divider"><span>📅 {day_label(day)}</span></div>',
-                    unsafe_allow_html=True)
-        shown_day = day
-    speaker = msg.get("speaker")
-    if speaker == "system":
-        st.caption(f"시스템 · {msg['content']}")
-    elif msg["role"] == "user":
-        with st.chat_message("user"):
-            st.write(msg["content"])
-    else:
-        with st.chat_message("assistant", avatar=AVATARS.get(speaker, "🤖")):
-            st.caption(names.get(speaker, "시스템"))
-            st.write(msg["content"])
+chat_box = st.empty()  # 답장을 기다리는 동안 이 자리를 다시 그린다
+chat_box.html(chat_html(state["messages"], names))
 
 if finished:
     st.divider()
@@ -155,16 +257,29 @@ if finished:
 else:
     message = st.chat_input("팀원들에게 메시지를 보내세요")
     if message and message.strip():
-        with st.spinner("팀원들이 메시지를 확인하고 있어요..."):
-            # 팀장의 첫 채팅 = 전체 기획 공유. 이번 턴부터 자료조사를 시작할 수 있다.
-            if complete_leader_task(state, "planning"):
-                state["messages"].append({
-                    "role": "assistant", "speaker": "system",
-                    "content": "팀장이 전체 기획안을 공유했습니다 (전체 기획 완료)",
-                })
-            try:
-                process_live_turn(state, message, request_chat)
-            except Exception as exc:
-                st.error(f"응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요. ({exc})")
-            else:
-                st.rerun()
+        # 팀장의 첫 채팅 = 전체 기획 공유. 이번 턴부터 자료조사를 시작할 수 있다.
+        if complete_leader_task(state, "planning"):
+            state["messages"].append({
+                "role": "assistant", "speaker": "system",
+                "content": "팀장이 전체 기획안을 공유했습니다 (전체 기획 완료)",
+            })
+        before = len(state["messages"])
+        # 보낸 메시지를 바로 띄운다. 아직 아무도 안 읽어서 안읽음 숫자가 조원 수만큼 붙는다.
+        chat_box.html(chat_html(state["messages"] + [{"role": "user", "content": message.strip()}], names))
+        try:
+            process_live_turn(state, message, request_chat)
+        except Exception as exc:
+            chat_box.html(chat_html(state["messages"], names))
+            st.error(f"응답 처리 중 오류가 발생했습니다. 다시 시도해 주세요. ({exc})")
+        else:
+            # 답장한 조원 순서대로 안읽음 숫자를 하나씩 지운 다음 답장을 한꺼번에 띄운다.
+            # 답장하지 않은 조원은 안 읽은 것으로 남아, 나중에 말할 때까지 숫자가 유지된다.
+            new = state["messages"][before:]
+            readers = sorted((m["speaker"] for m in new if m.get("speaker") in state["agents"]),
+                             key=REPLY_MINUTES.get)
+            waiting = state["messages"][:before] + [m for m in new if m.get("speaker") not in state["agents"]]
+            for count in range(1, len(readers) + 1):
+                time.sleep(0.6)
+                chat_box.html(chat_html(waiting, names, read_now=readers[:count]))
+            time.sleep(0.4)
+            st.rerun()
