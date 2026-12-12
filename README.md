@@ -115,3 +115,11 @@ API 키는 Git에 올리지 않는다. 실제 결과물은 생성하지 않는 �
 - 구체적 요구사항은 업무별 최근 5개까지 남긴다. 착수 후 실제 work 턴만 누적하고 캐릭터별 무한 회피 한도를 둔다. 시스템 로그는 확정된 상태를 보여준다.
 - 실제 파일이나 조사 결과는 생성하지 않는다. 자유 대사의 사실성은 프롬프트와 제한적인 필터로 개선하지만 완전한 의미 검증은 아니다. API 두 단계 모두 성공해야 턴을 저장한다.
 - 새 테스트: `python -m unittest test_live_turn -v` (API 없이 주입한 응답으로 검증).
+
+
+## Conversation quality (PDF playback regression)
+- Planner returns evidence-backed `intents` in addition to commands and independent work decisions. Multiple topics and recipients are supported.
+- Renderer prioritizes the newest user message. Python supplies direct status answers and simulated deliverable summaries on request; sharing is recorded only when the summary is shown. No real survey data/files are generated.
+- Requirements are stored by field with latest corrections replacing older values. Relative deadlines use the simulated calendar starting 2026-12-16 10:00 (same as chat UI); no deadline penalties were added.
+- Live style selection uses only matching examples and rotates by turn. Group messages preserve model order with at most one extra reply. Existing mock prompt path remains compatible.
+- Run `python -m unittest discover -v`. New tests in `test_conversation.py` use injected responses, not a live API. Replay the seven PDF inputs with the real configured model to evaluate intent recognition and naturalness; schema/evidence validation does not prove semantic correctness.
