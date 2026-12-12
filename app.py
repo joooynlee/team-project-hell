@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timedelta
 
 import streamlit as st
+from gameplay import blocked
 
 from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS
 from game import (
@@ -53,6 +54,16 @@ def unread_counts(messages, members, read_now=()):
     return counts
 
 
+def artifact_html(card):
+    title = html.escape(card["name"])
+    points = "".join(f"<li>{html.escape(p)}</li>" for p in card["points"])
+    limit = html.escape(card["limitation"])
+    history = "".join(f"<li>{html.escape(p)}</li>" for p in card.get("revision_history", []))
+    revision = f"<small>수정 요청 이력</small><ul>{history}</ul>" if history else ""
+    return (f'<div class="artifact"><strong>{title} · 가상 초안 v{card["version"]}</strong>'
+            f'<ol>{points}</ol>{revision}<small>{limit}</small></div>')
+
+
 def chat_html(messages, names, read_now=()):
     """메시지를 카톡처럼 말풍선 HTML로 만든다. 날짜가 바뀌면 구분선을 넣는다."""
     unread = unread_counts(messages, [key for key in names if key != "leader"], read_now)
@@ -73,7 +84,8 @@ def chat_html(messages, names, read_now=()):
         text = html.escape(msg["content"]).replace("\n", "<br>")
         clock = f'<span class="chat-time">{time_label(when)}</span>'
         if speaker == "system":
-            parts.append(f'<div class="chat-system">{text}</div>')
+            if "요구사항 기록:" not in msg["content"] and "작업 진행 (" not in msg["content"]:
+                parts.append(f'<div class="chat-system">{text}</div>')
         elif msg["role"] == "user":
             badge = f'<span class="unread">{unread[i]}</span>' if unread[i] else ""
             parts.append(f'<div class="chat-row me"><div class="chat-meta">{badge}{clock}</div>'
@@ -82,13 +94,14 @@ def chat_html(messages, names, read_now=()):
             parts.append(
                 f'<div class="chat-row"><div class="avatar">{AVATARS.get(speaker, "🤖")}</div>'
                 f'<div class="chat-body"><div class="chat-name">{names.get(speaker, "")}</div>'
-                f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div></div></div>'
+                f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div>'
+                + "".join(artifact_html(card) for card in msg.get("artifacts", [])) + '</div></div>'
             )
     return "".join(parts)
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
-st.caption("Devil’s Friend · v0.4")
+st.caption("Devil’s Friend · v0.5")
 
 if not get_api_key():
     st.error("OPENAI_API_KEY가 없습니다. .env.example을 복사해 .env를 만들고 키와 모델 이름을 넣으세요.")
@@ -108,6 +121,30 @@ with st.sidebar:
     if st.button("새 게임", key="restart"):
         st.session_state.game = start_game()
         st.rerun()
+
+    st.subheader("업무 현황")
+    st.caption("채팅으로 기획 완료, 공유 요청, 검토 승인, 보류·재개·수정을 지시하세요.")
+    for key, task in state["tasks"].items():
+        draft = task.get("deliverable", {})
+        label = {"pending": "대기", "in_progress": "진행 중", "delayed": "지연", "done": "완료"}[task["status"]]
+        if task.get("held"):
+            label = "보류"
+        elif task["status"] == "done" and task["owner"] != "leader":
+            label = "공유 완료" if draft.get("shared") else "공유 대기"
+            if draft.get("shared") and task.get("review_required") and not task.get("review_approved"):
+                label = "검토 대기"
+        with st.expander(f"{task['name']} · {label}"):
+            st.caption(names[task["owner"]])
+            if blocked(state, key):
+                st.caption("선행 대기: " + ", ".join(state["tasks"][k]["name"] for k in blocked(state, key)))
+            for value in task.get("requirements", {}).values():
+                st.write(value["text"])
+            if task.get("late"):
+                st.warning("요청 기한 초과")
+    with st.expander("업무 기록"):
+        for msg in state["messages"]:
+            if msg.get("speaker") == "system":
+                st.caption(msg["content"])
 
     st.subheader("팀원 현황")
     for key, agent in state["agents"].items():
@@ -210,6 +247,14 @@ st.html(f"""
     line-height: 1;
     color: #F2B705;  /* 카톡 안읽음 숫자 */
 }}
+.artifact {{
+    border: 1px solid rgba(128,128,128,.35);
+    border-radius: .7rem;
+    padding: .7rem;
+    margin: .4rem 0;
+    overflow-wrap: anywhere;
+}}
+.artifact li {{ margin: .25rem 0; }}
 .chat-system {{
     text-align: center;
     font-size: 0.8rem;
@@ -229,6 +274,8 @@ with st.container(key="status_header"):
 
 chat_box = st.empty()  # 답장을 기다리는 동안 이 자리를 다시 그린다
 chat_box.html(chat_html(state["messages"], names))
+if state["tasks"]["planning"]["status"] != "done":
+    st.caption("예: '전체 기획은 이용 목적과 학습 영향 중심으로 조사하고 8장 PPT로 구성하겠습니다. 전체 기획 완료합니다.'")
 
 if finished:
     st.divider()
@@ -253,16 +300,10 @@ if finished:
             st.write(f"{task['name']} · {names[owner]} · 품질 {task.get('quality', 0)}점")
         else:
             st.write(f"{task['name']} · 미완료")
-    st.caption("실제 PPT 파일은 생성하지 않습니다. 팀장 업무 품질은 현재 80점 고정입니다.")
+    st.caption("실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 80점 고정입니다.")
 else:
     message = st.chat_input("팀원들에게 메시지를 보내세요")
     if message and message.strip():
-        # 팀장의 첫 채팅 = 전체 기획 공유. 이번 턴부터 자료조사를 시작할 수 있다.
-        if complete_leader_task(state, "planning"):
-            state["messages"].append({
-                "role": "assistant", "speaker": "system",
-                "content": "팀장이 전체 기획안을 공유했습니다 (전체 기획 완료)",
-            })
         before = len(state["messages"])
         # 보낸 메시지를 바로 띄운다. 아직 아무도 안 읽어서 안읽음 숫자가 조원 수만큼 붙는다.
         chat_box.html(chat_html(state["messages"] + [{"role": "user", "content": message.strip()}], names))
@@ -275,7 +316,7 @@ else:
             # 답장한 조원 순서대로 안읽음 숫자를 하나씩 지운 다음 답장을 한꺼번에 띄운다.
             # 답장하지 않은 조원은 안 읽은 것으로 남아, 나중에 말할 때까지 숫자가 유지된다.
             new = state["messages"][before:]
-            readers = sorted((m["speaker"] for m in new if m.get("speaker") in state["agents"]),
+            readers = sorted({m["speaker"] for m in new if m.get("speaker") in state["agents"]},
                              key=REPLY_MINUTES.get)
             waiting = state["messages"][:before] + [m for m in new if m.get("speaker") not in state["agents"]]
             for count in range(1, len(readers) + 1):

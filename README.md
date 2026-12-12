@@ -133,3 +133,12 @@ API 키는 Git에 올리지 않는다. 실제 결과물은 생성하지 않는 �
 - Requirements are stored by field with latest corrections replacing older values. Relative deadlines use the simulated calendar starting 2026-12-16 10:00 (same as chat UI); no deadline penalties were added.
 - Live style selection uses only matching examples and rotates by turn. Group messages preserve model order with at most one extra reply. Existing mock prompt path remains compatible.
 - Run `python -m unittest discover -v`. New tests in `test_conversation.py` use injected responses, not a live API. Replay the seven PDF inputs with the real configured model to evaluate intent recognition and naturalness; schema/evidence validation does not prove semantic correctness.
+
+
+## Gameplay depth (v0.5)
+- Start by giving a concrete planning scope and explicitly approving planning in chat; greetings no longer complete planning. Example: "전체 기획은 이용 목적과 학습 영향 중심으로 조사하겠습니다. 전체 기획 완료합니다."
+- Live workflow requires shared predecessor drafts, and explicit review gates block further work until approval. Commands: hold/resume/review_gate/accept/revise. Name the task explicitly. Example: "PPT 검토 후 대본으로 넘어가겠습니다", "PPT 검토 승인합니다". Revisions invalidate downstream versions and require sharing and approval again. Old chat cards remain snapshots.
+- Drafts are reviewable simulated topic-specific outlines, not real research or PPT files. Actual empirical findings and citations are absent. Revision instructions are shown as history, not claimed to be implemented. Slide ranges use midpoint (4–20 slides supported). Relative due dates affect quality by 8 points when work completes late; 오전/오후/저녁/밤 mean noon/18:00/22:00/midnight respectively.
+- Live-only balance: ability 80%, cooperation 20%; low-cooperation job seeker/returning student may need one extra work turn unless specifically directed; revision bonus capped at 100. Legacy mock engine and overall grading formula retained. Planning and final review quality remain fixed at 80.
+- Renderer receives structured facts and writes natural chat; cards are separately grounded, with short fallback for missing or obviously inconsistent factual replies. Semantic validation remains limited. Unaddressed silence is not ghosting. No additional API calls.
+- Run python -m unittest discover -v and replay PDF 7-1 before merging.
