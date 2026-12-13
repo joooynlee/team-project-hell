@@ -99,14 +99,20 @@ def select_examples(examples, situations, limit=MAX_EXAMPLES):
     return chosen[:limit]
 
 
-def style_guide(key, user_message, state=None):
+def style_guide(key, user_message, state=None, situations=None):
     """프롬프트에 넣을 한 캐릭터의 말투 설명과 대화 예시. 데이터가 없으면 빈 문자열."""
     data = load_character(key)
     lines = [
         f"{title}: " + " / ".join(str(item) for item in data[field])
         for field, title in STYLE_FIELDS if data[field]
     ]
-    examples = select_examples(data["examples"], detect_situations(user_message, state))
+    if situations is None:
+        examples = select_examples(data["examples"], detect_situations(user_message, state))
+    else:
+        # Live turn: only relevant examples, rotate by turn, at most two.
+        matches = [ex for ex in data["examples"] if ex.get("situation") in situations]
+        offset = (state or {}).get("turn", 0) % len(matches) if matches else 0
+        examples = (matches[offset:] + matches[:offset])[:2]
     if examples:
         lines.append("대화 예시 (말투만 참고하고 문장은 새로 쓸 것):")
         lines += [

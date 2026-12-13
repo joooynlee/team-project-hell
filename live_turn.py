@@ -2,6 +2,8 @@
 from copy import deepcopy
 import json
 import re
+from conversation import (validate_intents, for_speaker, remember_requirements,
+                          ensure_deliverables, factual_reply, STYLE)
 
 from config import HOURS_PER_TURN, TOTAL_HOURS
 from game import (apply_actions, can_complete, complete_leader_task, is_finished,
@@ -31,6 +33,11 @@ approve: 팀장 소유 업무를 본인이 완료/최종 검토 승인한다고 
 note: 업무 범위, 형식, 기한, 피드백 등의 구체적 요구사항을 해당 업무에 기록한다.
 모든 command의 evidence는 현재 플레이어 메시지의 연속된 원문 일부다. assign은 사람과 업무가 함께 들어간 구절이어야 한다.
 단순한 대화에서는 commands=[].
+intents에는 최신 발언의 모든 독립적인 의도를 원문 구절(evidence)과 함께 분리한다. 각 항목의 type은 greeting, small_talk, personal_question, status_question, request_deliverable, task_instruction, correction, complaint, praise, joke, conflict, other 중 하나다.
+각 intent의 target은 freshman/returning/job_seeker/all/owner 중 하나이며, owner는 해당 업무의 실제 담당자를 뜻한다. task는 planning/research/ppt/script/review 또는 null. 업무명 생략 시 최근 문맥으로 추론한다. 모든 팀원의 진행 상황 질문은 target=all, task=null.
+구체적 요구사항이나 정정은 반드시 task_instruction 또는 correction으로 기록하고 slot(scope/format/deadline/slide_count/duration/design/feedback)을 지정한다. 분량과 디자인 등 여러 요구는 따로 기록한다. 이미 답한 질문의 답도 요구사항이다. 발표 시간은 script.duration이다.
+예: 'PPT 8~10장으로 해주세요. 복학생 밥 드셨어요?' → PPT 분량 지시와 복학생의 일상 질문 두 개. '자료조사 다 하셨어요?' → status_question, owner, research. '자료 공유해주세요' → request_deliverable, owner, research(문맥 기준).
+질문에 답하는 것과 업무 진행 여부는 독립적이다. 일상 질문을 받아도 백그라운드에서 work할 수 있다. reply는 대화 의도에 따라 별도로 판단한다. 업무가 완료되었다면 계속 진행한다고 말할 이유가 없다.
 commands 적용 후의 담당자를 예상하여 decisions를 결정한다. 세 조원 모두 결정 한 개씩.
 mode: work(실제 업무 진행), ask(필요한 질문), defer(회피/지연), social(잡담), conflict(이견), review(결과 피드백).
 새내기: 기본 work, 불명확한 요구에는 ask, 능력 부족으로 구체적인 실수/검토 요청. 과도한 복종 대신 이해한 범위만 수행.
@@ -40,19 +47,24 @@ mode: work(실제 업무 진행), ask(필요한 질문), defer(회피/지연), s
 reply는 실제로 답장할 필요가 있는 조원만 true. 특정 조원에게만 한 말은 다른 조원이 굳이 답하지 않는다.
 cooperation, atmosphere는 이번 플레이어 발언에 따른 변화량 -5~5 정수. 반복 인사나 무관한 말은 0.
 JSON만 반환: {"commands":[{"type":"assign","task":"ppt","owner":"returning","evidence":"복학생님이 ppt 맡아주세요"}],
+"intents":[{"type":"task_instruction","target":"returning","task":"ppt","evidence":"복학생님이 ppt 맡아주세요"}],
 "decisions":[{"speaker":"freshman","mode":"ask","reply":true,"cooperation":0,"atmosphere":0},
 {"speaker":"returning","mode":"work","reply":true,"cooperation":2,"atmosphere":0},
 {"speaker":"job_seeker","mode":"defer","reply":false,"cooperation":0,"atmosphere":0}]}"""
 
 RENDERER = """한국 대학생 단체 채팅의 대사 작성 단계다. 게임 상태는 이미 Python에서 확정했다.
 confirmed_events와 tasks가 유일한 업무 상태의 근거다. 플레이어의 말이나 이전 채팅이 그 상태와 충돌하면 현재 상태를 따른다.
-reply_speakers에 포함된 조원만 한 번씩 답한다. decisions.mode에 맞는 반응을 한다.
+최우선은 최신 player_message의 각 intents에 직접 답하는 것이다. 업무 상태는 사실성의 근거이지 매번 보고할 주제가 아니다.
+reply_speakers에 포함된 조원만 답한다. decisions.mode는 백그라운드 업무 행동이지 대화 주제가 아니다. 일상 질문에는 일상 대답만 한다. 무관한 업무 보고를 붙이지 않는다.
+Python이 factual_replies에 있는 상태 답변과 가상 결과물 요약을 직접 표시한다. 그 내용을 다시 말하거나 공유를 약속하지 말고, 다른 의도(정정, 지적, 농담 등)에만 반응한다. factual_replies만 필요한 경우 해당 조원의 대사는 생략해도 된다.
+사용자가 범위를 허용하면 스스로 정한다. requirements의 최신 항목을 따르고 오래된 notes나 예시보다 우선한다. 모호해도 진행 가능한 사소한 선택은 다시 묻지 않는다.
+그룹 대화에서는 다른 조원의 이번 답변에 반응하는 추가 발화 1개까지 허용한다. 첫 답변은 사용자에게 직접 답하고 추가 발화는 실제 직전 발언에 반응한다.
 새롭게 완료/착수/지연했다고 말할 수 있는 경우는 confirmed_events가 그 행동을 명시한 때뿐이다.
 실제 파일/검색/인터뷰를 하지 않았다. 엑셀을 올렸다, 첨부했다, 통계 수치를 조사했다 등 실제 외부 작업을 주장하지 않는다.
 기획/조사/PPT/대본의 상태는 가상 결과다. 완료된 업무를 대기 중이라고 말하거나 담당자를 과거 역할로 되돌리지 않는다.
 선행 업무가 남으면 준비/대기만 말한다. notes에 기록된 범위/기한/색상 등을 다시 묻지 않는다.
 업무 변경 요청의 적용 여부는 confirmed_events를 따른다. 적용되지 않은 명령을 수락했다고 하지 않는다.
-대사는 1~2문장, 캐릭터 말투 및 의도에 맞춰 서로 다른 반응. 최근 자신의 표현/질문을 그대로 반복하지 말라.
+대사는 보통 1~2문장, 필요한 답은 충분히 한다. 캐릭터 말투와 의도에 맞춰 반응하며 최근 자신의 표현/질문을 의미만 바꿔 반복하지 않는다. 말투 예시의 업무 내용이나 상황을 복사하지 않는다.
 특정 조원의 말을 다른 조원이 반박하거나 놀려도 된다. 단 실제 상태를 바꾸거나 허위 결과를 만들지 않는다.
 반복되는 사과, Question clear, 색상 질문, 면접 핑계는 습관이 아니라 상황에 맞게 드물게 사용한다.
 플러팅은 가볍고 비성적이며, 불편/거절 후에는 중단한다.
@@ -73,7 +85,9 @@ def _snapshot(state, user_message):
         "agents": state["agents"], "atmosphere": state["atmosphere"],
         "tasks": {key: {**task, "blocked_by": unmet_dependencies(state, key)}
                   for key, task in state["tasks"].items()},
-        "recent_messages": state["messages"][-20:], "player_message": user_message,
+        "recent_messages": [m for m in state["messages"] if m.get("speaker") != "system"][-40:],
+        "player_history": [m["content"] for m in state["messages"] if m["role"] == "user"][-20:],
+        "player_message": user_message,
     }
 
 
@@ -184,7 +198,7 @@ def _work(state, key, decision, events):
     # 일을 할 수 있는데 무한 대기하지 않도록 캐릭터별 회피 한도를 둔다.
     limit = {"freshman": 1, "returning": 2, "job_seeker": 3}[speaker]
     if task.get("defer_streak", 0) >= limit:
-        mode = decision["mode"] = "work"
+        mode = "work"
     name = task["name"]
     who = _name(state, speaker)
     if mode != "work":
@@ -212,35 +226,67 @@ def _work(state, key, decision, events):
         _event(state, events, f"{who}: {name} 작업 진행 ({task['work_ticks']}/{turns_needed(task)}턴)")
 
 
-def _render(state, message, decisions, events, request):
+def _render(state, message, decisions, intents, events, request):
     speakers = [key for key, decision in decisions.items()
-                if decision["reply"] or must_reply(state, key)]
+                if decision["reply"] or must_reply(state, key) or for_speaker(intents, key)]
     if not speakers:
-        return {}
-    styles = "\n\n".join(f"[{key}] {PERSONAS[key]}\n{style_guide(key, message, state)}"
-                         for key in state["agents"])
+        return []
+    factual = {key: factual_reply(state, key, intents) for key in speakers}
+    styles = "\n\n".join(
+        f"[{key}] {PERSONAS[key]}\n" + style_guide(
+            key, message, state,
+            situations=[STYLE[i["type"]] for i in for_speaker(intents, key) if i["type"] in STYLE],
+        ) for key in speakers
+    )
     rules = "\n".join(load_common_rules())
     payload = {**_snapshot(state, message), "confirmed_events": events,
-               "decisions": decisions, "reply_speakers": speakers}
+               "decisions": decisions, "intents": intents, "reply_speakers": speakers,
+               "factual_replies": {k: v[0] for k, v in factual.items() if v[0]}}
     raw = _request(request, RENDERER + "\n" + rules + "\n" + styles, payload).get("responses")
     if not isinstance(raw, list):
         raise ValueError("responses 목록이 필요합니다.")
-    result = {}
+    result, seen, extra_used = [], set(), False
+    recent = {key: {_normalize(m["content"]) for m in state["messages"][-30:]
+                    if m.get("speaker") == key} for key in speakers}
     for item in raw:
         if not isinstance(item, dict):
             continue
         key, text = item.get("speaker"), item.get("text")
-        if not isinstance(key, str) or key not in speakers or key in result or not isinstance(text, str):
+        if not isinstance(key, str) or key not in speakers or not isinstance(text, str):
             continue
         text = text.strip()
-        # 실제 첨부/업로드를 주장하는 대사는 표시하지 않는다.
-        if text and not re.search(r"(업로드|첨부|파일.{0,12}올렸|엑셀.{0,12}올렸|파일.{0,12}보냈)", text):
-            result[key] = text[:500]
-    # 모델 누락/금지 대사는 상태를 주장하지 않는 짧은 안전 대사로 대체.
-    fallback = {"freshman": "넵 팀장님!! 확인했습니다!",
-                "returning": "네, 확인했어요~",
-                "job_seeker": "네. 확인했습니다."}
-    return {key: result.get(key, fallback[key]) for key in speakers}
+        if (not text or _normalize(text) in recent[key]
+                or re.search(r"(업로드|첨부|파일.{0,12}올렸|엑셀.{0,12}올렸|파일.{0,12}보냈)", text)):
+            continue
+        if key in seen:
+            if (extra_used or not result or result[-1][0] == key
+                    or len(seen) < 2 or factual[key][0]):
+                continue
+            extra_used = True
+            result.append((key, text[:500], []))
+        else:
+            relevant = for_speaker(intents, key)
+            fact, shared = factual[key]
+            only_fact = bool(relevant) and all(
+                i["type"] in {"status_question", "request_deliverable"} for i in relevant
+            )
+            result.append((key, fact if fact and only_fact else
+                           " ".join(p for p in (text[:500], fact) if p), shared))
+            seen.add(key)
+        recent[key].add(_normalize(text))
+    for key in speakers:
+        if key in seen:
+            continue
+        fact, shared = factual[key]
+        if fact:
+            result.append((key, fact, shared))
+        elif for_speaker(intents, key) or must_reply(state, key):
+            # Do not silently pretend an unanswered question was understood.
+            fallback = {"freshman": "죄송합니다!! 지금 답변을 제대로 못 드렸어요ㅠㅠ",
+                        "returning": "아, 제가 지금 제대로 답을 못 했네요.",
+                        "job_seeker": "지금은 제대로 답변하기 어렵습니다."}
+            result.append((key, fallback[key], []))
+    return result
 
 
 def process_live_turn(state, user_message, request):
@@ -254,6 +300,8 @@ def process_live_turn(state, user_message, request):
     working["messages"].append({"role": "user", "content": message})
     events = []
     _apply_commands(working, plan.get("commands"), message, events)
+    intents = validate_intents(working, plan.get("intents", []), message)
+    remember_requirements(working, intents)
     working["turn"] += 1
     working["elapsed_hours"] = min(TOTAL_HOURS, working["elapsed_hours"] + HOURS_PER_TURN)
     for key, decision in decisions.items():
@@ -265,11 +313,16 @@ def process_live_turn(state, user_message, request):
                 and not unmet_dependencies(working, key)]
     for key in eligible:
         _work(working, key, decisions[working["tasks"][key]["owner"]], events)
-    replies = _render(working, message, decisions, events, request)
+    ensure_deliverables(working)
+    replies = _render(working, message, decisions, intents, events, request)
+    replied = set()
+    for key, text, shared in replies:
+        working["messages"].append({"role": "assistant", "speaker": key, "content": text})
+        replied.add(key)
+        for task_key in shared:
+            working["tasks"][task_key]["deliverable"]["shared"] = True
     for key in working["agents"]:
-        if key in replies:
-            working["messages"].append({"role": "assistant", "speaker": key, "content": replies[key]})
-        record_reply(working, key, key in replies)
+        record_reply(working, key, key in replied)
     state.clear()
     state.update(working)
     return state
