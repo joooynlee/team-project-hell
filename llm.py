@@ -3,7 +3,8 @@ import os
 
 from dotenv import load_dotenv
 
-load_dotenv()  # .env 파일 내용을 환경 변수로 불러온다
+# .env 파일 내용을 환경 변수로 불러온다. 터미널에 남아 있는 예전 값보다 .env를 우선한다.
+load_dotenv(override=True)
 
 API_KEY_NAME = 'OPENAI_API_KEY'
 MODEL_NAME = 'OPENAI_MODEL'  # .env에서 찾을 변수 이름. 실제 모델 이름은 .env에 쓴다
