@@ -168,9 +168,13 @@ def _apply_commands(state, commands, message, events):
             # Explicit task mention is required for changes to workflow.
             if _mentions(evidence, key):
                 event = control(state, key, kind, evidence)
-                if event:
-                    _event(state, events, event)
+                _event(state, events, event or f"{name}: 지금 상태에서는 처리할 수 없어요 (완료·공유 여부 확인)")
         elif kind == "approve" and _mentions(evidence, key):
+            # 모델이 범위 문장을 기획으로 분류하지 못해도, 승인 문장 말고 계획 내용이 있으면 그걸 범위로 기록한다.
+            if key == "planning" and not task.get("requirements", {}).get("scope"):
+                plan = message.replace(evidence, "").strip(" .")
+                if re.search(r"조사|중심|범위|구성|분석|목표|계획", plan):
+                    task.setdefault("requirements", {})["scope"] = {"text": plan[:240], "turn": state["turn"]}
             if task.get("held") or blocked(state, key):
                 _event(state, events, f"{name}: 선행 공유·검토 또는 보류 상태 확인 필요")
             elif key == "planning" and not task.get("requirements", {}).get("scope"):

@@ -51,7 +51,7 @@ def create_draft(state, key, task):
                 a, b = middle[(i - len(candidates)) % len(middle)]
                 sections.append((a + " 보충 검토", b))
         sections += [("결론", "검토한 쟁점과 개선 방안 정리"), ("참고자료", "실제 공식 출처 확인 필요")]
-        points = [f"{i}. {a}: {b}" for i, (a, b) in enumerate(sections, 1)]
+        points = [f"{a}: {b}" for a, b in sections]
     elif key == "research":
         points = [f"{a}: {b}" for a, b in pairs]
         points.append("출처 검증: 공식기관 원자료와 조사 연도 확인 필요 (미확보)")
