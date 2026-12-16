@@ -51,9 +51,9 @@ class GameTests(unittest.TestCase):
     def test_score_own_tasks(self):
         state = new_game()
         self.finish_all(state)  # 각자 자기 업무
-        self.assertEqual(quality(state), 62)
+        self.assertEqual(quality(state), 65)
         self.assertEqual(balance(state), 100)
-        self.assertEqual(grade(state), 73)
+        self.assertEqual(grade(state), 76)
 
     def test_score_one_person(self):
         state = new_game()
@@ -145,7 +145,7 @@ class GameTests(unittest.TestCase):
         self.assertTrue(complete_leader_task(state, "review"))
         self.assertTrue(is_finished(state))
         self.assertEqual(remaining_hours(state), 78)
-        self.assertEqual(grade(state), 73)
+        self.assertEqual(grade(state), 76)
         self.assertEqual(set(contributions(state).values()), {25})
 
     def test_task_controls(self):

@@ -11,7 +11,7 @@ from gameplay import blocked
 from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS, AGENTS
 from game import (
     new_game, remaining_hours, progress, is_finished, complete_leader_task,
-    quality, balance, grade, contributions,
+    quality, balance, grade, contributions, LEADER_QUALITY,
 )
 from live_turn import process_live_turn
 from character_loader import opening_messages
@@ -27,17 +27,42 @@ def start_game():
     return state
 
 AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
+ASSET_DIR = Path(__file__).parent / "assets"
+
+
+def photo_path(key):
+    """조원 사진 경로. 사진이 없으면 None (이모지로 대신 표시)."""
+    path = ASSET_DIR / f"{key}.jpg"
+    return path if key in AVATARS and path.is_file() else None
+
+
+@st.cache_data
+def encoded_photo(path, modified):
+    """사진을 한 번만 읽어 base64로 바꿔 둔다. 사진 파일을 바꾸면 modified가 달라져 다시 읽는다."""
+    return base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
+def avatar_css():
+    """사진은 페이지 CSS에 조원당 한 번만 넣고, 말풍선은 클래스 이름으로만 가리킨다."""
+    rules = []
+    for key in AVATARS:
+        path = photo_path(key)
+        if path:
+            data = encoded_photo(str(path), path.stat().st_mtime)
+            rules.append(f'.avatar.photo-{key} {{ background-image: url("data:image/jpeg;base64,{data}"); '
+                         'background-size: cover; background-position: center; }')
+    return "\n".join(rules)
+
+
 def avatar_html(key):
-    path = Path(__file__).parent / "assets" / f"{key}.jpg"
-    if key in AVATARS and path.is_file():
-        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        return f'<img src="data:image/jpeg;base64,{encoded}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:40%">'
-    return AVATARS.get(key, "🤖")
+    if photo_path(key):
+        return f'<div class="avatar photo-{key}"></div>'
+    return f'<div class="avatar">{AVATARS.get(key, "🤖")}</div>'
 
 
 def show_avatar(key):
-    path = Path(__file__).parent / "assets" / f"{key}.jpg"
-    if path.is_file():
+    path = photo_path(key)
+    if path:
         st.image(str(path), width=72)
     else:
         st.write(AVATARS[key])
@@ -110,7 +135,7 @@ def chat_html(messages, names, read_now=()):
                          f'<div class="bubble me">{text}</div></div>')
         else:
             parts.append(
-                f'<div class="chat-row"><div class="avatar">{avatar_html(speaker)}</div>'
+                f'<div class="chat-row">{avatar_html(speaker)}'
                 f'<div class="chat-body"><div class="chat-name">{names.get(speaker, "")}</div>'
                 f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div>'
                 + "".join(artifact_html(card) for card in msg.get("artifacts", [])) + '</div></div>'
@@ -300,6 +325,7 @@ st.html(f"""
     opacity: 0.65;
     margin: 0.6rem 0;
 }}
+{avatar_css()}
 </style>
 """)
 with st.container(key="status_header"):
@@ -351,7 +377,7 @@ if finished:
             st.write(f"{task['name']} · {names[owner]} · 품질 {task.get('quality', 0)}점")
         else:
             st.write(f"{task['name']} · 미완료")
-    st.caption("실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 80점 고정입니다.")
+    st.caption(f"실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 {LEADER_QUALITY}점 고정입니다.")
     if st.button("다시 조별과제 시작하기", type="primary", use_container_width=True):
         del st.session_state.game
         st.rerun()
