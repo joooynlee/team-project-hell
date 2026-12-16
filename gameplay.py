@@ -65,8 +65,8 @@ def extra_ticks(state, key, directed):
     speaker = task["owner"]
     agent = state["agents"][speaker]
     if speaker == "job_seeker" and agent["cooperation"] < 35 and not directed:
-        return 1
-    if speaker == "returning" and agent["cooperation"] < 45 and not directed:
+        return 2
+    if speaker == "returning" and agent["cooperation"] < 60 and not directed:
         return 1
     return 0
 
@@ -75,8 +75,10 @@ def finish_quality(state, key):
     task = state["tasks"][key]
     agent = state["agents"][task["owner"]]
     quality = round(agent["ability"] * .8 + agent["cooperation"] * .2)
+    if task["owner"] == "freshman" and not task.get("directed"):
+        quality -= 8
     if task.get("revision_history"):
-        quality = max(quality, task.get("previous_quality", quality) + 8)
+        quality = max(quality, min(85, task.get("previous_quality", quality) + 8))
     deadline = task.get("requirements", {}).get("deadline", {})
     if deadline.get("date"):
         hour = {"오전": 12, "오후": 18, "저녁": 22, "밤": 24}.get(deadline.get("period"), 24)
