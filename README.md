@@ -46,7 +46,7 @@ macOS/Linux:
 2. 채팅으로 조원들에게 업무를 지시하고 피드백한다. 메시지 1회마다 게임 속 시간이 6시간 지난다.
 3. 나머지 업무가 끝나면 채팅으로 최종 검토 승인을 알리고 결과를 확인한다. 또는 20턴을 모두 사용해 마감 결과를 확인한다.
 
-담당자 변경, 업무 요구사항, 최종 검토 승인은 모두 채팅으로 하며 메시지마다 시간이 흐른다. 팀장 업무 품질은 임시 80점이다. 최종 검토는 팀장만 승인할 수 있다. `mock_agents.py`는 테스트에서 게임 로직을 검증하는 고정 응답이며 앱에서는 사용하지 않는다.
+담당자 변경, 업무 요구사항, 최종 검토 승인은 모두 채팅으로 하며 메시지마다 시간이 흐른다. 팀장 업무 품질은 임시 90점이다. 최종 검토는 팀장만 승인할 수 있다. `mock_agents.py`는 테스트에서 게임 로직을 검증하는 고정 응답이며 앱에서는 사용하지 않는다.
 
 ### 채팅 화면
 - 상단 고정 헤더: 마감까지 남은 시간, 마감 날짜·시각, 사용한 턴, 과제 진행률. 채팅을 스크롤해도 위에 남는다.
@@ -99,7 +99,7 @@ JSON 파일만 고치면 다음 채팅부터 반영된다. 앱을 다시 실행�
 원본 영상 자막은 저장소에 올리지 않고, 분석한 말투 특징과 직접 작성한 예시만 저장한다.
 
 ## 점수 계산
-- 업무 품질: 완료 시점의 능력치×0.6 + 협조도×0.4 (팀장 업무는 80 고정, 임시값).
+- 업무 품질: 완료 시점의 능력치×0.6 + 협조도×0.4 (팀장 업무는 90 고정, 임시값).
 - 전체 품질: 완료 업무 품질을 업무 비중으로 가중 평균.
 - 기여도 균등성: 실제 완료한 사람 기준 기여도가 4명에게 고르게 나뉠수록 100, 한 명이 다 하면 0.
 - 성적: (품질×0.7 + 균등성×0.3) × 진행률/100.
@@ -139,6 +139,6 @@ API 키는 Git에 올리지 않는다. 실제 결과물은 생성하지 않는 �
 - Start by giving a concrete planning scope and explicitly approving planning in chat; greetings no longer complete planning. Example: "전체 기획은 이용 목적과 학습 영향 중심으로 조사하겠습니다. 전체 기획 완료합니다."
 - Live workflow requires shared predecessor drafts, and explicit review gates block further work until approval. Commands: hold/resume/review_gate/accept/revise. Name the task explicitly. Example: "PPT 검토 후 대본으로 넘어가겠습니다", "PPT 검토 승인합니다". Revisions invalidate downstream versions and require sharing and approval again. Old chat cards remain snapshots.
 - Drafts are reviewable simulated topic-specific outlines, not real research or PPT files. Actual empirical findings and citations are absent. Revision instructions are shown as history, not claimed to be implemented. Slide ranges use midpoint (4–20 slides supported). Relative due dates affect quality by 8 points when work completes late; 오전/오후/저녁/밤 mean noon/18:00/22:00/midnight respectively.
-- Live-only balance: ability 80%, cooperation 20%; low-cooperation job seeker/returning student may need one extra work turn unless specifically directed; revision bonus capped at 100. Legacy mock engine and overall grading formula retained. Planning and final review quality remain fixed at 80.
+- Live-only balance: ability 80%, cooperation 20%; low-cooperation job seeker/returning student may need one extra work turn unless specifically directed; revision bonus capped at 100. Legacy mock engine and overall grading formula retained. Planning and final review quality are fixed at 90.
 - Renderer receives structured facts and writes natural chat; cards are separately grounded, with short fallback for missing or obviously inconsistent factual replies. Semantic validation remains limited. Unaddressed silence is not ghosting. No additional API calls.
 - Run python -m unittest discover -v and replay PDF 7-1 before merging.

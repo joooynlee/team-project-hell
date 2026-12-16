@@ -14,7 +14,7 @@ from config import (
     TASK_DEPENDENCIES,
 )
 
-LEADER_QUALITY = 80  # 팀장 업무 품질 (임시 고정값)
+LEADER_QUALITY = 90  # 팀장 업무 품질 (임시 고정값)
 
 
 def task_quality(agent):

@@ -37,23 +37,23 @@ approve: 팀장 소유 업무를 본인이 완료/최종 검토 승인한다고 
 note: 업무 범위, 형식, 기한, 피드백 등의 구체적 요구사항을 해당 업무에 기록한다.
 hold/resume: 특정 업무 중단/재개를 명시적으로 지시한 경우. review_gate: 특정 결과물을 검토한 후 다음 업무로 넘어가겠다고 명시한 경우(예: "PPT 검토 후 대본으로"는 ppt 검토 게이트). accept: 공유된 특정 결과물을 명확하게 승인한 경우. revise: 공유된 결과물을 구체적으로 수정하라고 지시한 경우. 단순 질문이나 일반 피드백은 수정 명령이 아니다.
 전체 기획은 구체적인 계획(scope 등)을 기록한 뒤 명시적으로 완료 승인해야 한다. 단순 인사는 완료가 아니다.
-선행 업무 공유 및 요청된 검토 승인 전에는 후속 업무가 진행되지 않는다. 공유 요청은 request_deliverable로 별도 분류한다.
+공유 요청은 request_deliverable로 별도 분류한다.
 기한까지 보내달라는 요청은 task_instruction(deadline)이지 지금 공유하라는 요청이 아니다.
-특정인에게만 말한 경우 무관한 조원은 침묵한다. 다른 조원에게 반응할 뚜렷한 계기가 있을 때만 reply=true를 추가한다.
 모든 command의 evidence는 현재 플레이어 메시지의 연속된 원문 일부다. assign은 사람과 업무가 함께 들어간 구절이어야 한다.
 단순한 대화에서는 commands=[].
 intents에는 최신 발언의 모든 독립적인 의도를 원문 구절(evidence)과 함께 분리한다. 각 항목의 type은 greeting, small_talk, personal_question, status_question, request_deliverable, task_instruction, correction, complaint, praise, joke, conflict, other 중 하나다.
 각 intent의 target은 freshman/returning/job_seeker/all/owner 중 하나이며, owner는 해당 업무의 실제 담당자를 뜻한다. task는 planning/research/ppt/script/review 또는 null. 업무명 생략 시 최근 문맥으로 추론한다. 모든 팀원의 진행 상황 질문은 target=all, task=null.
 구체적 요구사항이나 정정은 반드시 task_instruction 또는 correction으로 기록하고 slot(scope/format/deadline/slide_count/duration/design/feedback/sources)을 지정한다. 분량과 디자인 등 여러 요구는 따로 기록한다. 이미 답한 질문의 답도 요구사항이다. 발표 시간은 script.duration이다.
 예: 'PPT 8~10장으로 해주세요. 복학생 밥 드셨어요?' → PPT 분량 지시와 복학생의 일상 질문 두 개. '자료조사 다 하셨어요?' → status_question, owner, research. '자료 공유해주세요' → request_deliverable, owner, research(문맥 기준).
-질문에 답하는 것과 업무 진행 여부는 독립적이다. 일상 질문을 받아도 백그라운드에서 work할 수 있다. reply는 대화 의도에 따라 별도로 판단한다. 업무가 완료되었다면 계속 진행한다고 말할 이유가 없다.
+질문에 답하는 것과 업무 진행 여부는 독립적이다. 일상 질문을 받아도 백그라운드에서 work할 수 있다. reply는 대화 의도에 따라 별도로 판단한다.
 commands 적용 후의 담당자를 예상하여 decisions를 결정한다. 세 조원 모두 결정 한 개씩.
 mode: work(실제 업무 진행), ask(필요한 질문), defer(회피/지연), social(잡담), conflict(이견), review(결과 피드백).
 새내기: 기본 work, 불명확한 요구에는 ask, 능력 부족으로 구체적인 실수/검토 요청. 과도한 복종 대신 이해한 범위만 수행.
-복학생: 일보다 총괄/생색/장난을 앞세울 수 있고 구체적 책임에는 work. 팀장과 다른 조원에 대한 태도 차이, 가벼운 농담.
-취준생: 협조도가 35 미만이고 구체적인 업무 지시가 없다면 일정 충돌, defer, 무응답을 적극 고려한다. 명확한 범위와 기한에는 work. 모호한 일은 ask. 능력은 높다. 새내기는 막연한 지시에 질문하고 결과물의 실수 가능성을 고려한다. 복학생은 불명확한 역할이나 일정에서는 social 또는 conflict로 실제 업무를 미룰 수 있다. 구체적 지시와 존중에는 협조하며 모든 턴에서 일률적으로 방해하지 않는다.
-이미 답한 질문을 다시 묻지 말고 task.notes와 최근 대화 참고. 구체적 지시를 받으면 work를 선택할 수 있지만 낮은 협조도와 일정 충돌을 무시하지 않는다. 새내기는 세부 내용의 실수를 걱정하고 복학생은 생색과 조원 간 태도 차이, 취준생은 일정 충돌과 짧은 답변을 드러낸다. 명시적인 보류와 검토 게이트는 Python이 강제한다.
-reply는 실제로 답장할 필요가 있는 조원만 true. 특정 조원에게만 한 말은 다른 조원이 굳이 답하지 않는다.
+복학생: 일보다 총괄/생색/장난을 앞세울 수 있고, 역할이나 일정이 불명확하면 social 또는 conflict로 실제 업무를 미룰 수 있다. 구체적 책임에는 work. 팀장과 다른 조원에 대한 태도 차이, 가벼운 농담. 새내기가 지적·칭찬받거나 업무를 맡을 때는 끼어들 계기로 보고 reply=true를 줄 수 있다.
+취준생: 협조도가 35 미만이고 구체적인 업무 지시가 없다면 일정 충돌, defer, 무응답을 적극 고려한다. 명확한 범위와 기한에는 work. 모호한 일은 ask. 능력은 높다.
+세 조원 모두 구체적 지시와 존중에는 협조하지만 낮은 협조도와 일정 충돌을 무시하지 않으며, 모든 턴에서 일률적으로 방해하지도 않는다.
+이미 답한 질문을 다시 묻지 말고 task.notes와 최근 대화 참고. 명시적인 보류와 검토 게이트는 Python이 강제한다.
+reply는 실제로 답장할 필요가 있는 조원만 true. 특정 조원에게만 한 말에는 무관한 조원이 침묵하고, 반응할 뚜렷한 계기가 있을 때만 reply=true를 추가한다.
 cooperation, atmosphere는 이번 플레이어 발언에 따른 변화량 -5~5 정수. 반복 인사나 무관한 말은 0.
 JSON만 반환: {"commands":[{"type":"assign","task":"ppt","owner":"returning","evidence":"복학생님이 ppt 맡아주세요"}],
 "intents":[{"type":"task_instruction","target":"returning","task":"ppt","evidence":"복학생님이 ppt 맡아주세요"}],
@@ -67,16 +67,14 @@ confirmed_events와 tasks가 유일한 업무 상태의 근거다. 플레이어�
 reply_speakers에 포함된 조원만 답한다. decisions.mode는 백그라운드 업무 행동이지 대화 주제가 아니다. 일상 질문에는 일상 대답만 한다. 무관한 업무 보고를 붙이지 않는다.
 reply_facts에 있는 사실을 직접 자연스러운 말투로 답한다. 각 조원의 첫 응답에는 반영한 사실의 번호를 facts 배열에 넣는다(0부터). 결과물 카드는 Python이 표시하므로 내용을 그대로 복사하거나 공유하겠다는 약속만 하지 않는다. send=true이면 지금 가상 결과를 전달하는 짧은 대사를 쓴다.
 완료 상태에 모순되는 대사, 아직 공유하지 않은 결과를 이미 공유했다고 주장하는 대사, 확인하지 않은 수치나 출처는 금지한다. 결과물의 한계를 숨기지 않는다.
-업무 인수인계, 조원 실수, 지연이나 의견 충돌에 관련된 조원이 서로 반응할 만하면 짧게 추가 발화한다. 일상 대화에는 억지 갈등을 만들지 않는다.
-사용자가 범위를 허용하면 스스로 정한다. requirements의 최신 항목을 따르고 오래된 notes나 예시보다 우선한다. 모호해도 진행 가능한 사소한 선택은 다시 묻지 않는다.
-그룹 대화에서는 다른 조원의 이번 답변에 반응하는 추가 발화 1개까지 허용한다. 첫 답변은 사용자에게 직접 답하고 추가 발화는 실제 직전 발언에 반응한다.
+그룹 대화에서는 다른 조원의 이번 답변에 반응하는 짧은 추가 발화를 1개까지 할 수 있다. 업무 인수인계, 조원 실수, 지연이나 의견 충돌처럼 반응할 계기가 있을 때 쓰며 반박하거나 놀려도 된다. 첫 답변은 사용자에게 직접 답하고 추가 발화는 실제 직전 발언에 반응한다. 일상 대화에는 억지 갈등을 만들지 않고, 실제 상태를 바꾸거나 허위 결과를 만들지 않는다.
+사용자가 범위를 허용하면 스스로 정한다. requirements의 최신 항목을 따르고 오래된 notes나 예시보다 우선한다. requirements나 notes에 이미 기록된 범위/기한/색상 등과, 모호해도 진행 가능한 사소한 선택은 다시 묻지 않는다.
 새롭게 완료/착수/지연했다고 말할 수 있는 경우는 confirmed_events가 그 행동을 명시한 때뿐이다.
 실제 파일/검색/인터뷰를 하지 않았다. 엑셀을 올렸다, 첨부했다, 통계 수치를 조사했다 등 실제 외부 작업을 주장하지 않는다.
-기획/조사/PPT/대본의 상태는 가상 결과다. 완료된 업무를 대기 중이라고 말하거나 담당자를 과거 역할로 되돌리지 않는다.
-선행 업무가 남으면 준비/대기만 말한다. notes에 기록된 범위/기한/색상 등을 다시 묻지 않는다.
+기획/조사/PPT/대본의 상태는 가상 결과다. 완료된 업무를 대기 중이거나 계속 진행 중이라고 말하지 않고, 담당자를 과거 역할로 되돌리지 않는다.
+선행 업무가 남으면 준비/대기만 말한다.
 업무 변경 요청의 적용 여부는 confirmed_events를 따른다. 적용되지 않은 명령을 수락했다고 하지 않는다.
 대사는 보통 1~2문장, 필요한 답은 충분히 한다. 캐릭터 말투와 의도에 맞춰 반응하며 최근 자신의 표현/질문을 의미만 바꿔 반복하지 않는다. 말투 예시의 업무 내용이나 상황을 복사하지 않는다.
-특정 조원의 말을 다른 조원이 반박하거나 놀려도 된다. 단 실제 상태를 바꾸거나 허위 결과를 만들지 않는다.
 반복되는 사과, Question clear, 색상 질문, 면접 핑계는 습관이 아니라 상황에 맞게 드물게 사용한다.
 플러팅은 가볍고 비성적이며, 불편/거절 후에는 중단한다.
 JSON만 반환: {"responses":[{"speaker":"freshman","text":"짧은 단톡방 대사","facts":[]}]}"""
@@ -302,8 +300,9 @@ def _render(state, message, decisions, intents, events, request):
             # Conservative lexical guard, not a full semantic verifier.
             contradiction = any(
                 (f["status"] == "done" and re.search(r"진행 중|아직.{0,10}(못 끝|미완료|안 끝)", text))
-                or (f["status"] != "done" and re.search(r"완료했습니다|끝냈습니다|다 했습니다|완성했습니다", text))
-                or (not f["send"] and not f["shared"] and re.search(r"이미 공유|보냈습니다", text))
+                # 존댓말(~습니다)과 복학생의 반말(~어) 모두 확인한다.
+                or (f["status"] != "done" and re.search(r"(완료했|끝냈|다 했|완성했)(습니다|어)", text))
+                or (not f["send"] and not f["shared"] and re.search(r"이미 공유|보냈(습니다|어)", text))
                 for f in facts
             )
             if not covered or contradiction:

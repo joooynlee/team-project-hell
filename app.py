@@ -1,6 +1,7 @@
 """Playable Streamlit prototype backed by the real LLM."""
 import html
 import base64
+import json
 from pathlib import Path
 import time
 from datetime import datetime, timedelta
@@ -11,7 +12,7 @@ from gameplay import blocked
 from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS, AGENTS
 from game import (
     new_game, remaining_hours, progress, is_finished, complete_leader_task,
-    quality, balance, grade, contributions,
+    quality, balance, grade, contributions, LEADER_QUALITY,
 )
 from live_turn import process_live_turn
 from character_loader import opening_messages
@@ -27,17 +28,42 @@ def start_game():
     return state
 
 AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
+ASSET_DIR = Path(__file__).parent / "assets"
+
+
+def photo_path(key):
+    """조원 사진 경로. 사진이 없으면 None (이모지로 대신 표시)."""
+    path = ASSET_DIR / f"{key}.jpg"
+    return path if key in AVATARS and path.is_file() else None
+
+
+@st.cache_data
+def encoded_photo(path, modified):
+    """사진을 한 번만 읽어 base64로 바꿔 둔다. 사진 파일을 바꾸면 modified가 달라져 다시 읽는다."""
+    return base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
+def avatar_css():
+    """사진은 페이지 CSS에 조원당 한 번만 넣고, 말풍선은 클래스 이름으로만 가리킨다."""
+    rules = []
+    for key in AVATARS:
+        path = photo_path(key)
+        if path:
+            data = encoded_photo(str(path), path.stat().st_mtime)
+            rules.append(f'.avatar.photo-{key} {{ background-image: url("data:image/jpeg;base64,{data}"); '
+                         'background-size: cover; background-position: center; }')
+    return "\n".join(rules)
+
+
 def avatar_html(key):
-    path = Path(__file__).parent / "assets" / f"{key}.jpg"
-    if key in AVATARS and path.is_file():
-        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-        return f'<img src="data:image/jpeg;base64,{encoded}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:40%">'
-    return AVATARS.get(key, "🤖")
+    if photo_path(key):
+        return f'<div class="avatar photo-{key}"></div>'
+    return f'<div class="avatar">{AVATARS.get(key, "🤖")}</div>'
 
 
 def show_avatar(key):
-    path = Path(__file__).parent / "assets" / f"{key}.jpg"
-    if path.is_file():
+    path = photo_path(key)
+    if path:
         st.image(str(path), width=72)
     else:
         st.write(AVATARS[key])
@@ -57,6 +83,31 @@ def time_label(when):
 
 # 답장까지 걸리는 분: 새내기는 바로, 취준생은 한참 뒤에
 REPLY_MINUTES = {"freshman": 1, "returning": 3, "job_seeker": 7}
+
+# 전체 기획 전에 채팅 입력칸에 흐리게 보여 줄 예시. 입력칸이 비어 있을 때 Tab을 누르면 그대로 채워진다.
+EXAMPLE_MESSAGE = "전체 기획은 이용 목적과 학습 영향 중심으로 조사하고 8장 PPT로 구성하겠습니다. 전체 기획 완료합니다."
+TAB_FILL_HTML = """
+<p style="font-size: 0.875rem; opacity: 0.6; margin: 0;">입력칸이 비어 있을 때 Tab 키를 누르면 예시 문장이 채워집니다.</p>
+<script>
+(() => {
+  const example = EXAMPLE_JSON;
+  // 화면이 다시 그려지면 이 스크립트가 또 실행될 수 있어서, 이전에 등록한 것을 지우고 하나만 남긴다.
+  if (window.tabFillExample) document.removeEventListener("keydown", window.tabFillExample, true);
+  window.tabFillExample = (event) => {
+    const box = event.target;
+    if (event.key !== "Tab" || event.shiftKey || event.isComposing
+        || !box.matches?.('[data-testid="stChatInputTextArea"]')
+        || box.value || box.placeholder !== example) return;
+    event.preventDefault();
+    // Streamlit 입력칸은 React가 관리하므로 값을 넣은 뒤 input 이벤트를 보내야 입력된 것으로 인식한다.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    setValue.call(box, example);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  document.addEventListener("keydown", window.tabFillExample, true);
+})();
+</script>
+""".replace("EXAMPLE_JSON", json.dumps(EXAMPLE_MESSAGE, ensure_ascii=False))
 
 
 def unread_counts(messages, members, read_now=()):
@@ -110,7 +161,7 @@ def chat_html(messages, names, read_now=()):
                          f'<div class="bubble me">{text}</div></div>')
         else:
             parts.append(
-                f'<div class="chat-row"><div class="avatar">{avatar_html(speaker)}</div>'
+                f'<div class="chat-row">{avatar_html(speaker)}'
                 f'<div class="chat-body"><div class="chat-name">{names.get(speaker, "")}</div>'
                 f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div>'
                 + "".join(artifact_html(card) for card in msg.get("artifacts", [])) + '</div></div>'
@@ -300,6 +351,7 @@ st.html(f"""
     opacity: 0.65;
     margin: 0.6rem 0;
 }}
+{avatar_css()}
 </style>
 """)
 with st.container(key="status_header"):
@@ -310,11 +362,15 @@ with st.container(key="status_header"):
         f"{time_label(deadline)} · {state['turn']} / {MAX_TURNS}턴 사용 · 채팅 1회 = {HOURS_PER_TURN}시간"
     )
     st.progress(progress(state), text=f"과제 진행률 {progress(state)}%")
+    # 마감까지 흘러간 시간 비율. 과제 진행률보다 높으면 일정이 밀리고 있다는 뜻이다.
+    pressure = round(100 * (TOTAL_HOURS - remaining_hours(state)) / TOTAL_HOURS)
+    st.progress(pressure, text=f"마감 압박 {pressure}%")
 
 chat_box = st.empty()  # 답장을 기다리는 동안 이 자리를 다시 그린다
 chat_box.html(chat_html(state["messages"], names))
-if state["tasks"]["planning"]["status"] != "done":
-    st.caption("예: '전체 기획은 이용 목적과 학습 영향 중심으로 조사하고 8장 PPT로 구성하겠습니다. 전체 기획 완료합니다.'")
+planning_open = state["tasks"]["planning"]["status"] != "done"
+if planning_open and not finished:
+    st.html(TAB_FILL_HTML, unsafe_allow_javascript=True)
 
 if finished:
     st.divider()
@@ -351,12 +407,12 @@ if finished:
             st.write(f"{task['name']} · {names[owner]} · 품질 {task.get('quality', 0)}점")
         else:
             st.write(f"{task['name']} · 미완료")
-    st.caption("실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 80점 고정입니다.")
+    st.caption(f"실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 {LEADER_QUALITY}점 고정입니다.")
     if st.button("다시 조별과제 시작하기", type="primary", use_container_width=True):
         del st.session_state.game
         st.rerun()
 else:
-    message = st.chat_input("팀원들에게 메시지를 보내세요")
+    message = st.chat_input(EXAMPLE_MESSAGE if planning_open else "팀원들에게 메시지를 보내세요")
     if message and message.strip():
         before = len(state["messages"])
         # 보낸 메시지를 바로 띄운다. 아직 아무도 안 읽어서 안읽음 숫자가 조원 수만큼 붙는다.
