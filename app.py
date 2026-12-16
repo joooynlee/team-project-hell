@@ -1,12 +1,14 @@
 """Playable Streamlit prototype backed by the real LLM."""
 import html
+import base64
+from pathlib import Path
 import time
 from datetime import datetime, timedelta
 
 import streamlit as st
 from gameplay import blocked
 
-from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS
+from config import MAX_TURNS, HOURS_PER_TURN, TOTAL_HOURS, AGENTS
 from game import (
     new_game, remaining_hours, progress, is_finished, complete_leader_task,
     quality, balance, grade, contributions,
@@ -25,6 +27,22 @@ def start_game():
     return state
 
 AVATARS = {"freshman": "🐣", "returning": "😎", "job_seeker": "💼"}
+def avatar_html(key):
+    path = Path(__file__).parent / "assets" / f"{key}.jpg"
+    if key in AVATARS and path.is_file():
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        return f'<img src="data:image/jpeg;base64,{encoded}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:40%">'
+    return AVATARS.get(key, "🤖")
+
+
+def show_avatar(key):
+    path = Path(__file__).parent / "assets" / f"{key}.jpg"
+    if path.is_file():
+        st.image(str(path), width=72)
+    else:
+        st.write(AVATARS[key])
+
+
 WEEKDAYS = "월화수목금토일"
 START_TIME = datetime(2026, 12, 16, 10, 0)  # 게임 속 시작 시각: 12월 16일 수요일 오전 10시
 
@@ -92,7 +110,7 @@ def chat_html(messages, names, read_now=()):
                          f'<div class="bubble me">{text}</div></div>')
         else:
             parts.append(
-                f'<div class="chat-row"><div class="avatar">{AVATARS.get(speaker, "🤖")}</div>'
+                f'<div class="chat-row"><div class="avatar">{avatar_html(speaker)}</div>'
                 f'<div class="chat-body"><div class="chat-name">{names.get(speaker, "")}</div>'
                 f'<div class="chat-line"><div class="bubble">{text}</div>{clock}</div>'
                 + "".join(artifact_html(card) for card in msg.get("artifacts", [])) + '</div></div>'
@@ -101,14 +119,34 @@ def chat_html(messages, names, read_now=()):
 
 st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
 st.title("조별과제 지옥")
-st.caption("Devil’s Friend · v0.5")
+st.caption("Devil’s Friend · v0.6")
+
+if "game" not in st.session_state:
+    st.subheader("당신은 조별과제 팀장입니다.")
+    st.write("세 명의 후니쓰와 함께 5일 안에 과제를 완수하세요. 의욕 넘치는 새내기, 경험을 과신하는 복학생, 취업 준비가 우선인 취준생이 당신의 조원입니다.")
+    descriptions = {"freshman": "열정은 만점, 경험은 부족", "returning": "훈수와 잡담, 자신감은 넘침", "job_seeker": "실력은 있지만 연락이 어려움"}
+    for key, col in zip(AGENTS, st.columns(3)):
+        with col:
+            show_avatar(key)
+            st.markdown(f"**{AGENTS[key]['name']}**")
+            st.caption(descriptions[key])
+    st.markdown("### 게임 규칙")
+    st.write(f"마감까지 {TOTAL_HOURS}시간 · 채팅 1회당 {HOURS_PER_TURN}시간 · 최대 {MAX_TURNS}턴")
+    st.write("기획을 확정하고 조원에게 구체적인 업무를 지시하세요. 결과물을 공유받고 필요하면 수정하거나 재배정한 뒤 최종 검토를 완료하세요.")
+    st.write("완성도, 결과물 품질, 기여도 균등성으로 성적이 결정됩니다.")
+    st.caption("빠더너스의 문상훈 부캐에서 영감을 받은 비공식 교육용 팬메이드 시뮬레이션입니다. 실제 인물의 발언이 아닙니다.")
+    if st.button("조별과제 시작", type="primary", use_container_width=True):
+        if not get_api_key():
+            st.error("OPENAI_API_KEY 설정이 필요합니다.")
+        else:
+            st.session_state.game = start_game()
+            st.rerun()
+    st.stop()
 
 if not get_api_key():
     st.error("OPENAI_API_KEY가 없습니다. .env.example을 복사해 .env를 만들고 키와 모델 이름을 넣으세요.")
     st.stop()
 
-if "game" not in st.session_state:
-    st.session_state.game = start_game()
 state = st.session_state.game
 names = {"leader": "나 (팀장)", **{
     key: agent["name"] for key, agent in state["agents"].items()
@@ -119,7 +157,7 @@ with st.sidebar:
     st.header("과제 정보")
     st.write(state["topic"])
     if st.button("새 게임", key="restart"):
-        st.session_state.game = start_game()
+        del st.session_state.game
         st.rerun()
 
     st.subheader("업무 현황")
@@ -148,7 +186,8 @@ with st.sidebar:
 
     st.subheader("팀원 현황")
     for key, agent in state["agents"].items():
-        st.write(f"{AVATARS.get(key, '')} {agent['name']}")
+        show_avatar(key)
+        st.write(agent["name"])
         st.progress(agent["cooperation"], text=f"협조도 {agent['cooperation']}%")
         st.caption(f"능력치 {agent['ability']} · 연속 무응답 {agent['ghost_streak']}턴")
 
@@ -285,6 +324,18 @@ if finished:
     else:
         st.warning("마감 시간이 지났습니다. 완료된 업무만 평가에 반영합니다.")
     score = grade(state)
+    letter = next((label for cutoff, label in [(95,"A+"),(90,"A"),(85,"B+"),(80,"B"),(75,"C+"),(70,"C"),(60,"D")] if score >= cutoff), "F")
+    with st.container(border=True):
+        st.caption("DEVIL’S FRIEND · FINAL REPORT")
+        st.title(f"{letter} · {score}점")
+        st.progress(progress(state), text=f"과제 완성도 {progress(state)}%")
+        st.write("조별과제 생존 성공!" if progress(state) == 100 else "마감 실패: 미완료 업무가 남았습니다.")
+        if contributions(state)["leader"] > 40:
+            st.warning("팀장에게 업무 부담이 집중되었습니다.")
+        if quality(state) < 65:
+            st.info("결과물의 품질 개선과 구체적인 피드백이 필요합니다.")
+        if balance(state) >= 85 and progress(state) == 100:
+            st.success("업무를 비교적 균등하게 분담했습니다.")
     cols = st.columns(3)
     cols[0].metric("최종 성적", f"{score} / 100")
     cols[1].metric("결과물 품질", f"{quality(state)} / 100")
@@ -301,6 +352,9 @@ if finished:
         else:
             st.write(f"{task['name']} · 미완료")
     st.caption("실제 PPT 파일은 생성하지 않습니다. 결과물은 가상 초안이며 팀장 업무 품질은 80점 고정입니다.")
+    if st.button("다시 조별과제 시작하기", type="primary", use_container_width=True):
+        del st.session_state.game
+        st.rerun()
 else:
     message = st.chat_input("팀원들에게 메시지를 보내세요")
     if message and message.strip():
