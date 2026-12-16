@@ -168,11 +168,11 @@ def chat_html(messages, names, read_now=()):
             )
     return "".join(parts)
 
-st.set_page_config(page_title="Devil’s Friend", page_icon="💬")
-st.title("조별과제 지옥")
-st.caption("Devil’s Friend · v0.6")
+st.set_page_config(page_title="TEAM PROJECT HELL · 조별과제 지옥", page_icon="💬")
 
-if "game" not in st.session_state:
+
+@st.dialog("HOW TO PLAY · 게임 방법", width="large")
+def how_to_play():
     st.subheader("당신은 조별과제 팀장입니다.")
     st.write("세 명의 후니쓰와 함께 5일 안에 과제를 완수하세요. 의욕 넘치는 새내기, 경험을 과신하는 복학생, 취업 준비가 우선인 취준생이 당신의 조원입니다.")
     descriptions = {"freshman": "열정은 만점, 경험은 부족", "returning": "훈수와 잡담, 자신감은 넘침", "job_seeker": "실력은 있지만 연락이 어려움"}
@@ -185,14 +185,76 @@ if "game" not in st.session_state:
     st.write(f"마감까지 {TOTAL_HOURS}시간 · 채팅 1회당 {HOURS_PER_TURN}시간 · 최대 {MAX_TURNS}턴")
     st.write("기획을 확정하고 조원에게 구체적인 업무를 지시하세요. 결과물을 공유받고 필요하면 수정하거나 재배정한 뒤 최종 검토를 완료하세요.")
     st.write("완성도, 결과물 품질, 기여도 균등성으로 성적이 결정됩니다.")
+    if st.button("메뉴로 돌아가기"):
+        st.rerun()
+
+
+@st.dialog("CREDITS · 제작 정보")
+def credits():
+    st.subheader("TEAM PROJECT HELL · 조별과제 지옥")
+    st.write("AI Practice Final Project · Devil’s Friend")
+    st.write("Streamlit · OpenAI API")
     st.caption("빠더너스의 문상훈 부캐에서 영감을 받은 비공식 교육용 팬메이드 시뮬레이션입니다. 실제 인물의 발언이 아닙니다.")
-    if st.button("조별과제 시작", type="primary", use_container_width=True):
+    if st.button("메뉴로 돌아가기"):
+        st.rerun()
+
+
+def title_screen():
+    art = ASSET_DIR / "title.webp"
+    data = encoded_photo(art, art.stat().st_mtime)
+    st.html("""
+    <style>
+    [data-testid="stAppViewContainer"]:has(.st-key-title_screen),
+    [data-testid="stApp"]:has(.st-key-title_screen) { background: #050d32; }
+    [data-testid="stApp"]:has(.st-key-title_screen) header { background: #050d32; color: white; }
+    .stMainBlockContainer:has(.st-key-title_screen) {
+        max-width: min(100%, 1672px, calc((100svh - 4rem) * 1672 / 941));
+        padding: max(3.75rem, (100svh - min(100vw, 1672px) * 941 / 1672) / 2) 0 0;
+    }
+    .st-key-title_screen { position: relative; }
+    .st-key-title_screen img { display: block; width: 100%; }
+    /* Coordinates are percentages of the 1672 × 941 artwork. */
+    .st-key-title_screen .stButton { width: 100%; height: 100%; }
+    .st-key-title_screen > [class*="st-key-title_"] {
+        position: absolute; left: 3%; width: 26%; height: 11%; max-width: none;
+    }
+    .st-key-title_screen .st-key-title_start { top: 59.5%; transform: rotate(-3deg); }
+    .st-key-title_screen .st-key-title_help { top: 73%; transform: rotate(-2deg); }
+    .st-key-title_screen .st-key-title_credits { top: 85%; transform: rotate(-1deg); }
+    .st-key-title_screen .stButton button {
+        width: 100%; height: 100%; min-height: 0; padding: 0;
+        background: transparent; border: none; transform: skew(-18deg);
+    }
+    .st-key-title_screen .stButton button p { opacity: 0; }
+    .st-key-title_screen .stButton button:is(:hover, :focus-visible) {
+        background: #fff3; outline: 3px solid white; box-shadow: 0 0 18px #ffdc56;
+    }
+    .st-key-title_screen .stButton button:active { background: #0003; }
+    </style>
+    """)
+    with st.container(key="title_screen", gap=None):
+        st.html(f'<img src="data:image/webp;base64,{data}" alt="TEAM PROJECT HELL · 조별과제 지옥 · 빌런들과 함께하는 최악의 팀플 생존기">')
+        start = st.button("START GAME", key="title_start")
+        help_requested = st.button("HOW TO PLAY", key="title_help")
+        show_credits = st.button("CREDITS", key="title_credits")
+    if start:
         if not get_api_key():
             st.error("OPENAI_API_KEY 설정이 필요합니다.")
         else:
             st.session_state.game = start_game()
             st.rerun()
+    elif help_requested:
+        how_to_play()
+    elif show_credits:
+        credits()
+
+
+if "game" not in st.session_state:
+    title_screen()
     st.stop()
+
+st.title("조별과제 지옥")
+st.caption("Devil’s Friend · v0.6")
 
 if not get_api_key():
     st.error("OPENAI_API_KEY가 없습니다. .env.example을 복사해 .env를 만들고 키와 모델 이름을 넣으세요.")
