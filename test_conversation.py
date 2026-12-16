@@ -31,8 +31,11 @@ class ConversationTests(unittest.TestCase):
         complete_leader_task(self.state, "planning")
 
     def finish_research(self):
+        # One start turn + two base work ticks + two low-cooperation ticks.
         for _ in range(4):
             turn(self.state, "계속", [])
+        self.assertEqual(self.state["tasks"]["research"]["status"], "in_progress")
+        turn(self.state, "계속", [])
         self.assertEqual(self.state["tasks"]["research"]["status"], "done")
 
     def test_mixed_message_and_independent_work(self):
