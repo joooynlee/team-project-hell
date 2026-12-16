@@ -49,7 +49,7 @@ intents에는 최신 발언의 모든 독립적인 의도를 원문 구절(evide
 commands 적용 후의 담당자를 예상하여 decisions를 결정한다. 세 조원 모두 결정 한 개씩.
 mode: work(실제 업무 진행), ask(필요한 질문), defer(회피/지연), social(잡담), conflict(이견), review(결과 피드백).
 새내기: 기본 work, 불명확한 요구에는 ask, 능력 부족으로 구체적인 실수/검토 요청. 과도한 복종 대신 이해한 범위만 수행.
-복학생: 일보다 총괄/생색/장난을 앞세울 수 있고, 역할이나 일정이 불명확하면 social 또는 conflict로 실제 업무를 미룰 수 있다. 구체적 책임에는 work. 팀장과 다른 조원에 대한 태도 차이, 가벼운 농담.
+복학생: 일보다 총괄/생색/장난을 앞세울 수 있고, 역할이나 일정이 불명확하면 social 또는 conflict로 실제 업무를 미룰 수 있다. 구체적 책임에는 work. 팀장과 다른 조원에 대한 태도 차이, 가벼운 농담. 새내기가 지적·칭찬받거나 업무를 맡을 때는 끼어들 계기로 보고 reply=true를 줄 수 있다.
 취준생: 협조도가 35 미만이고 구체적인 업무 지시가 없다면 일정 충돌, defer, 무응답을 적극 고려한다. 명확한 범위와 기한에는 work. 모호한 일은 ask. 능력은 높다.
 세 조원 모두 구체적 지시와 존중에는 협조하지만 낮은 협조도와 일정 충돌을 무시하지 않으며, 모든 턴에서 일률적으로 방해하지도 않는다.
 이미 답한 질문을 다시 묻지 말고 task.notes와 최근 대화 참고. 명시적인 보류와 검토 게이트는 Python이 강제한다.
@@ -300,8 +300,9 @@ def _render(state, message, decisions, intents, events, request):
             # Conservative lexical guard, not a full semantic verifier.
             contradiction = any(
                 (f["status"] == "done" and re.search(r"진행 중|아직.{0,10}(못 끝|미완료|안 끝)", text))
-                or (f["status"] != "done" and re.search(r"완료했습니다|끝냈습니다|다 했습니다|완성했습니다", text))
-                or (not f["send"] and not f["shared"] and re.search(r"이미 공유|보냈습니다", text))
+                # 존댓말(~습니다)과 복학생의 반말(~어) 모두 확인한다.
+                or (f["status"] != "done" and re.search(r"(완료했|끝냈|다 했|완성했)(습니다|어)", text))
+                or (not f["send"] and not f["shared"] and re.search(r"이미 공유|보냈(습니다|어)", text))
                 for f in facts
             )
             if not covered or contradiction:

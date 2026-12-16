@@ -107,16 +107,22 @@ def reply_facts(state, speaker, intents):
 def fallback_reply(speaker, facts):
     """Short grounded character-specific fallback; card carries the actual content."""
     names = {"planning": "기획", "research": "자료조사", "ppt": "PPT", "script": "대본", "review": "검토"}
+    casual = speaker == "returning"  # 복학생은 팀장에게도 반말
     text = []
     for fact in facts:
         name = names[fact["task"]]
         if fact["send"]:
             line = {"freshman": f"{name} 완성했습니다!! 한번 봐주세요ㅎㅎ",
-                    "returning": f"{name} 정리했어요~ 한번 봐주세요.",
+                    "returning": f"{name} 정리했어~ 한번 봐봐ㅋㅋ",
                     "job_seeker": f"{name} 끝냈습니다. 정리한 내용 보냅니다."}[speaker]
+        elif fact["status"] == "done" and casual:
+            line = f"{name} 끝냈어. " + ("이미 공유했어." if fact["shared"] else "아직 공유 전이야.")
         elif fact["status"] == "done":
             tail = "이미 공유했어요." if fact["shared"] else "아직 공유 전이에요."
             line = f"{name} 끝냈습니다. {tail}"
+        elif casual:
+            line = f"{name} " + {"pending": "아직 시작 전이야.", "in_progress": "지금 진행 중이야.",
+                                 "delayed": "조금 밀렸어."}[fact["status"]]
         else:
             desc = {"pending": "아직 시작 전", "in_progress": "지금 진행 중", "delayed": "조금 지연된 상태"}[fact["status"]]
             line = f"{name} {desc}입니다."

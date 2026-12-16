@@ -1,6 +1,7 @@
 """Playable Streamlit prototype backed by the real LLM."""
 import html
 import base64
+import json
 from pathlib import Path
 import time
 from datetime import datetime, timedelta
@@ -82,6 +83,31 @@ def time_label(when):
 
 # 답장까지 걸리는 분: 새내기는 바로, 취준생은 한참 뒤에
 REPLY_MINUTES = {"freshman": 1, "returning": 3, "job_seeker": 7}
+
+# 전체 기획 전에 채팅 입력칸에 흐리게 보여 줄 예시. 입력칸이 비어 있을 때 Tab을 누르면 그대로 채워진다.
+EXAMPLE_MESSAGE = "전체 기획은 이용 목적과 학습 영향 중심으로 조사하고 8장 PPT로 구성하겠습니다. 전체 기획 완료합니다."
+TAB_FILL_HTML = """
+<p style="font-size: 0.875rem; opacity: 0.6; margin: 0;">입력칸이 비어 있을 때 Tab 키를 누르면 예시 문장이 채워집니다.</p>
+<script>
+(() => {
+  const example = EXAMPLE_JSON;
+  // 화면이 다시 그려지면 이 스크립트가 또 실행될 수 있어서, 이전에 등록한 것을 지우고 하나만 남긴다.
+  if (window.tabFillExample) document.removeEventListener("keydown", window.tabFillExample, true);
+  window.tabFillExample = (event) => {
+    const box = event.target;
+    if (event.key !== "Tab" || event.shiftKey || event.isComposing
+        || !box.matches?.('[data-testid="stChatInputTextArea"]')
+        || box.value || box.placeholder !== example) return;
+    event.preventDefault();
+    // Streamlit 입력칸은 React가 관리하므로 값을 넣은 뒤 input 이벤트를 보내야 입력된 것으로 인식한다.
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    setValue.call(box, example);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  document.addEventListener("keydown", window.tabFillExample, true);
+})();
+</script>
+""".replace("EXAMPLE_JSON", json.dumps(EXAMPLE_MESSAGE, ensure_ascii=False))
 
 
 def unread_counts(messages, members, read_now=()):
@@ -336,11 +362,15 @@ with st.container(key="status_header"):
         f"{time_label(deadline)} · {state['turn']} / {MAX_TURNS}턴 사용 · 채팅 1회 = {HOURS_PER_TURN}시간"
     )
     st.progress(progress(state), text=f"과제 진행률 {progress(state)}%")
+    # 마감까지 흘러간 시간 비율. 과제 진행률보다 높으면 일정이 밀리고 있다는 뜻이다.
+    pressure = round(100 * (TOTAL_HOURS - remaining_hours(state)) / TOTAL_HOURS)
+    st.progress(pressure, text=f"마감 압박 {pressure}%")
 
 chat_box = st.empty()  # 답장을 기다리는 동안 이 자리를 다시 그린다
 chat_box.html(chat_html(state["messages"], names))
-if state["tasks"]["planning"]["status"] != "done":
-    st.caption("예: '전체 기획은 이용 목적과 학습 영향 중심으로 조사하고 8장 PPT로 구성하겠습니다. 전체 기획 완료합니다.'")
+planning_open = state["tasks"]["planning"]["status"] != "done"
+if planning_open and not finished:
+    st.html(TAB_FILL_HTML, unsafe_allow_javascript=True)
 
 if finished:
     st.divider()
@@ -382,7 +412,7 @@ if finished:
         del st.session_state.game
         st.rerun()
 else:
-    message = st.chat_input("팀원들에게 메시지를 보내세요")
+    message = st.chat_input(EXAMPLE_MESSAGE if planning_open else "팀원들에게 메시지를 보내세요")
     if message and message.strip():
         before = len(state["messages"])
         # 보낸 메시지를 바로 띄운다. 아직 아무도 안 읽어서 안읽음 숫자가 조원 수만큼 붙는다.
