@@ -31,7 +31,7 @@ class ConversationTests(unittest.TestCase):
         complete_leader_task(self.state, "planning")
 
     def finish_research(self):
-        for _ in range(3):
+        for _ in range(4):
             turn(self.state, "계속", [])
         self.assertEqual(self.state["tasks"]["research"]["status"], "done")
 
@@ -62,8 +62,8 @@ class ConversationTests(unittest.TestCase):
              [{"speaker": "job_seeker", "text": "엑셀 업로드했습니다"}])
         result = self.state["tasks"]["research"]["deliverable"]
         self.assertTrue(result["shared"])
-        self.assertIn(result["points"][0], self.state["messages"][-1]["content"])
-        self.assertIn("실제 조사 수치", self.state["messages"][-1]["content"])
+        self.assertIn(result["points"][0], self.state["messages"][-1]["artifacts"][0]["points"])
+        self.assertIn("실제 조사 수치", self.state["messages"][-1]["artifacts"][0]["limitation"])
         self.assertNotIn("업로드", self.state["messages"][-1]["content"])
 
     def test_correction_replaces_slot_and_relative_date(self):

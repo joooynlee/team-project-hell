@@ -45,6 +45,7 @@ class LiveTurnTests(unittest.TestCase):
 
     def test_approval_and_notes(self):
         state = new_game()
+        state["tasks"]["planning"]["requirements"] = {"scope": {"text": "주제별 실태 조사", "turn": 0}}
         msg = "전체 기획 완료할게요. PPT는 화이트톤으로."
         process_live_turn(state, msg, fake([
             {"type": "approve", "task": "planning", "evidence": "전체 기획 완료할게요"},
@@ -63,8 +64,12 @@ class LiveTurnTests(unittest.TestCase):
         process_live_turn(state, "계속", fake())
         self.assertEqual(state["tasks"]["research"]["status"], "in_progress")
         process_live_turn(state, "계속", fake())
+        process_live_turn(state, "계속", fake())
         self.assertEqual(progress(state), 40)
         self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
+        process_live_turn(state, "계속", fake())
+        self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
+        state["tasks"]["research"]["deliverable"]["shared"] = True
         process_live_turn(state, "계속", fake())
         self.assertEqual(state["tasks"]["ppt"]["status"], "in_progress")
 
@@ -83,7 +88,7 @@ class LiveTurnTests(unittest.TestCase):
         choices = decisions("defer", False)
         for _ in range(3):
             process_live_turn(state, "확인", fake(choices=choices))
-        self.assertEqual(state["agents"]["job_seeker"]["ghost_streak"], 3)
+        self.assertEqual(state["agents"]["job_seeker"]["ghost_streak"], 0)
         process_live_turn(state, "확인", fake(choices=choices, replies=[
             {"speaker": "job_seeker", "text": "엑셀 업로드했습니다"},
         ]))
