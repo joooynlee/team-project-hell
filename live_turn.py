@@ -51,7 +51,7 @@ commands 적용 후의 담당자를 예상하여 decisions를 결정한다. 세 
 mode: work(실제 업무 진행), ask(필요한 질문), defer(회피/지연), social(잡담), conflict(이견), review(결과 피드백).
 새내기: 기본 work, 불명확한 요구에는 ask, 능력 부족으로 구체적인 실수/검토 요청. 과도한 복종 대신 이해한 범위만 수행.
 복학생: 일보다 총괄/생색/장난을 앞세울 수 있고 구체적 책임에는 work. 팀장과 다른 조원에 대한 태도 차이, 가벼운 농담.
-취준생: 협조도 낮거나 일정 충돌이면 defer와 무응답 가능, 명확한 범위와 기한에는 work. 모호한 일은 ask. 능력은 높다.
+취준생: 협조도가 35 미만이고 구체적인 업무 지시가 없다면 일정 충돌, defer, 무응답을 적극 고려한다. 명확한 범위와 기한에는 work. 모호한 일은 ask. 능력은 높다. 새내기는 막연한 지시에 질문하고 결과물의 실수 가능성을 고려한다. 복학생은 불명확한 역할이나 일정에서는 social 또는 conflict로 실제 업무를 미룰 수 있다. 구체적 지시와 존중에는 협조하며 모든 턴에서 일률적으로 방해하지 않는다.
 이미 답한 질문을 다시 묻지 말고 task.notes와 최근 대화 참고. 구체적 지시를 받으면 work를 선택할 수 있지만 낮은 협조도와 일정 충돌을 무시하지 않는다. 새내기는 세부 내용의 실수를 걱정하고 복학생은 생색과 조원 간 태도 차이, 취준생은 일정 충돌과 짧은 답변을 드러낸다. 명시적인 보류와 검토 게이트는 Python이 강제한다.
 reply는 실제로 답장할 필요가 있는 조원만 true. 특정 조원에게만 한 말은 다른 조원이 굳이 답하지 않는다.
 cooperation, atmosphere는 이번 플레이어 발언에 따른 변화량 -5~5 정수. 반복 인사나 무관한 말은 0.
@@ -221,7 +221,9 @@ def _work(state, key, decision, events, directed=False):
         return
     mode = decision["mode"]
     # 일을 할 수 있는데 무한 대기하지 않도록 캐릭터별 회피 한도를 둔다.
-    limit = {"freshman": 1, "returning": 2, "job_seeker": 3}[speaker]
+    limit = {"freshman": 1, "returning": 3, "job_seeker": 4}[speaker]
+    if directed or task.get("directed"):
+        limit = 1
     if task.get("defer_streak", 0) >= limit:
         mode = "work"
     name = task["name"]
