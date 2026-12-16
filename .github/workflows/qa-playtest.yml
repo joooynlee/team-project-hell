@@ -25,7 +25,6 @@ jobs:
           import llm
           random.seed(12)
           llm.get_api_key = lambda: "mock-only"
-          time.sleep = lambda seconds: None
           def mock(messages):
               data = json.loads(messages[1]["content"])
               if "confirmed_events" in data:
@@ -73,7 +72,8 @@ jobs:
                   field.fill(msg)
                   field.press("Enter")
                   page.get_by_text(re.compile(fr"{i} / 20턴 사용")).wait_for(timeout=30000)
-                  page.screenshot(path=f"qa-output/{i:02d}-turn.png",full_page=True)
+                  page.locator(".chat-row").last.scroll_into_view_if_needed()
+                  page.screenshot(path=f"qa-output/{i:02d}-turn.png")
                   print("TURN",i,flush=True)
               page.get_by_text("최종 과제 결과",exact=True).wait_for()
               page.get_by_text("DEVIL’S FRIEND · FINAL REPORT",exact=True).scroll_into_view_if_needed()
@@ -82,6 +82,23 @@ jobs:
               browser.close()
           PY
           python qa_browser.py
+      - name: Compile available screenshots into PDF (mock only)
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          paths = sorted(Path("qa-output").glob("*.png"))
+          pages = []
+          for path in paths:
+              img = Image.open(path).convert("RGB")
+              sheet = Image.new("RGB", (img.width, img.height+40), "white")
+              sheet.paste(img,(0,40))
+              ImageDraw.Draw(sheet).text((15,12), f"MOCK API PLAYTEST | {path.stem}", fill="black")
+              pages.append(sheet)
+          if pages:
+              pages[0].save("qa-output/Devils-Friend-mock-playtest.pdf",save_all=True,append_images=pages[1:],resolution=120)
+          PY
       - name: Save captures
         if: always()
         uses: actions/upload-artifact@v4
