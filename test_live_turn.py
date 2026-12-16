@@ -65,6 +65,12 @@ class LiveTurnTests(unittest.TestCase):
         self.assertEqual(state["tasks"]["research"]["status"], "in_progress")
         process_live_turn(state, "계속", fake())
         process_live_turn(state, "계속", fake())
+        # The stronger low-cooperation penalty requires a fourth work tick.
+        self.assertEqual(state["tasks"]["research"]["work_ticks"], 3)
+        self.assertEqual(progress(state), 15)
+        self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
+        process_live_turn(state, "계속", fake())
+        self.assertEqual(state["tasks"]["research"]["work_ticks"], 4)
         self.assertEqual(progress(state), 40)
         self.assertEqual(state["tasks"]["ppt"]["status"], "pending")
         process_live_turn(state, "계속", fake())
