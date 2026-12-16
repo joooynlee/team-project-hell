@@ -1,0 +1,92 @@
+name: 20-turn mock browser playtest
+on:
+  push:
+    branches: [qa/20-turn-playtest]
+permissions:
+  contents: read
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: sudo apt-get install -y fonts-nanum
+      - run: python -m unittest discover -v
+        continue-on-error: true
+      - name: Browser playtest with deterministic mocked model
+        run: |
+          cat > qa_app.py <<'PY'
+          import json, random, time
+          import llm
+          random.seed(12)
+          llm.get_api_key = lambda: "mock-only"
+          time.sleep = lambda seconds: None
+          def mock(messages):
+              data = json.loads(messages[1]["content"])
+              if "confirmed_events" in data:
+                  return json.dumps({"responses": []})
+              msg = data.get("player_message", "")
+              commands, intents = [], []
+              if "전체 기획 완료" in msg:
+                  commands.append({"type":"approve","task":"planning","evidence":"전체 기획 완료"})
+                  intents.append({"type":"task_instruction","task":"planning","target":"all","slot":"scope","evidence":msg})
+              for label, task in [("자료조사","research"),("PPT","ppt"),("대본","script")]:
+                  if label+" 공유" in msg:
+                      intents.append({"type":"request_deliverable","target":"owner","task":task,"evidence":msg})
+                  if label+" 범위" in msg:
+                      intents.append({"type":"task_instruction","target":"owner","task":task,"slot":"scope","evidence":msg})
+              return json.dumps({"commands":commands,"intents":intents,"decisions":[{"speaker":key,"mode":"defer" if key=="job_seeker" and "잠수" in msg else "work","reply":False,"cooperation":0,"atmosphere":0} for key in ("freshman","returning","job_seeker")]})
+          llm.request_chat = mock
+          exec(compile(open("app.py",encoding="utf-8").read(),"app.py","exec"))
+          PY
+          python -m streamlit run qa_app.py --server.headless true --server.port 8501 > streamlit.log 2>&1 &
+          python - <<'PY'
+          import time, urllib.request
+          for _ in range(60):
+              try:
+                  urllib.request.urlopen("http://localhost:8501/_stcore/health")
+                  break
+              except Exception:
+                  time.sleep(1)
+          PY
+          cat > qa_browser.py <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          import re
+          Path("qa-output").mkdir(exist_ok=True)
+          messages = ["전체 기획 완료. 주제의 현황과 원인 및 해결책을 조사하겠습니다.", "잠수 중이신가요?", "잠수하지 말고 확인해주세요.", "자료조사 범위는 현황, 원인, 해결책입니다.", "진행 상황 확인합니다.", "자료조사 공유해주세요.", "자료조사 공유 부탁합니다.", "PPT 범위는 핵심 내용 8장입니다.", "PPT 공유해주세요.", "PPT 공유 부탁합니다.", "대본 범위는 3분 발표입니다.", "대본 공유해주세요.", "대본 공유 부탁합니다.", "내용을 확인하겠습니다.", "업무 진행 확인합니다.", "마감 전 확인합니다.", "다들 확인 부탁합니다.", "최종 자료를 확인합니다.", "마지막 점검 중입니다.", "마감까지 확인합니다."]
+          with sync_playwright() as p:
+              browser = p.chromium.launch(args=["--no-sandbox"])
+              page = browser.new_page(viewport={"width":1440,"height":1000},device_scale_factor=1)
+              page.goto("http://localhost:8501")
+              page.get_by_role("button",name="조별과제 시작",exact=True).wait_for(timeout=30000)
+              page.screenshot(path="qa-output/00-intro.png",full_page=True)
+              page.get_by_role("button",name="조별과제 시작",exact=True).click()
+              for i,msg in enumerate(messages,1):
+                  field=page.get_by_placeholder("팀원들에게 메시지를 보내세요")
+                  field.wait_for(timeout=30000)
+                  field.fill(msg)
+                  field.press("Enter")
+                  page.get_by_text(re.compile(fr"{i} / 20턴 사용")).wait_for(timeout=30000)
+                  page.screenshot(path=f"qa-output/{i:02d}-turn.png",full_page=True)
+                  print("TURN",i,flush=True)
+              page.get_by_text("최종 과제 결과",exact=True).wait_for()
+              page.get_by_text("DEVIL’S FRIEND · FINAL REPORT",exact=True).scroll_into_view_if_needed()
+              page.screenshot(path="qa-output/21-report.png")
+              print("REPORT",page.locator("body").inner_text()[-3500:],flush=True)
+              browser.close()
+          PY
+          python qa_browser.py
+      - name: Save captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mock-playtest-captures
+          path: |
+            qa-output/
+            streamlit.log
